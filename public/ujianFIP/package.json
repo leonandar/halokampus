@@ -1,0 +1,30 @@
+{
+  "name": "ujian-fip",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Layanan Pendaftaran Ujian Proposal Disertasi FIP UNY — implementasi SOP (tahap 1a–6c, 7 pelaksana). Aplikasi mandiri.",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "tsx watch --disable-warning=ExperimentalWarning src/server.ts",
+    "start": "tsx --disable-warning=ExperimentalWarning src/server.ts",
+    "seed": "tsx --disable-warning=ExperimentalWarning src/seed-cli.ts",
+    "create-admin": "tsx --disable-warning=ExperimentalWarning src/create-admin.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "nodemailer": "^7.0.13",
+    "pdfkit": "^0.17.2",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pdfkit": "^0.17.7",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}

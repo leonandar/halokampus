@@ -34,7 +34,7 @@ export function userFromSession(db: DB, token: string | undefined): User | null 
   if (!token) return null;
   const u = get<User>(
     db,
-    `SELECT u.id, u.email, u.nama, u.nomor_induk, u.role, u.prodi, u.aktif FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.email, u.nama, u.nomor_induk, u.role, u.prodi, u.telepon, u.nik, u.aktif FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token = ? AND s.expires_at > ? AND u.aktif = 1`,
     token,
     new Date().toISOString(),

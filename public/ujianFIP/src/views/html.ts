@@ -41,6 +41,8 @@ export interface PageCtx {
   unread?: number;
   flash?: { kind: "ok" | "err"; msg: string } | null;
   appName: string;
+  /** Mode TTE aktif (untuk teks di formulir Dekan). */
+  tteMode?: string;
 }
 
 export function csrfField(ctx: PageCtx) {
@@ -56,6 +58,7 @@ export function layout(ctx: PageCtx, title: string, body: Raw, opts: { wide?: bo
         <a href="/pendaftaran">Semua pendaftaran</a>
         <a href="/notifikasi">Notifikasi${ctx.unread ? html` <span class="pill">${ctx.unread}</span>` : ""}</a>
         <a href="/sop">SOP</a>
+        <a href="/profil">Profil</a>
         ${u.role === "admin" ? html`<a href="/pengaturan">Pengaturan</a>` : ""}
       </nav>
       <div class="me">

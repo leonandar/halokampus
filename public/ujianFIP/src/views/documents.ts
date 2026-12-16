@@ -1,5 +1,6 @@
 import { get, type DB, type Registration } from "../db.js";
-import { examinersOf, fmtDate, fmtDay, fmtTime } from "../service.js";
+import { examinersOf, fmtDate, fmtDay, fmtTime, panelOf, parseNilai, rekapNilai, scoresOf } from "../service.js";
+import { ALOKASI_WAKTU, KEPUTUSAN, KOMPONEN_NILAI, KONVERSI, TOTAL_BOBOT, hitungNur, hurufDari } from "../workflow.js";
 import { esc, html, raw, type Raw } from "./html.js";
 
 export const DEFAULT_KOP: Record<string, string> = {
@@ -49,12 +50,11 @@ function shell(title: string, body: Raw, draft: boolean) {
 ${draft ? '<div class="draft">DRAFT</div>' : ""}${body}</body></html>`;
 }
 
-function dekanSig(db: DB, reg: Registration, k: Record<string, string>, withStamp: boolean, tanggal?: string) {
+function dekanSig(db: DB, reg: Registration, k: Record<string, string>, _withStamp: boolean, tanggal?: string) {
   const d = nama(db, reg.ttd_dekan_id);
   const signed = !!reg.ttd_dekan_at;
   return html`<div class="sig"><div>${k.kota}, ${fmtDate(tanggal ?? reg.ttd_dekan_at ?? new Date().toISOString())}<br>Dekan,
-    ${signed && withStamp ? html`<div class="stamp">CAP<br>FIP UNY</div>` : ""}
-    ${signed ? html`<div class="esign">Ditandatangani secara elektronik melalui Web Layanan Akademik FIP pada ${fmtDate(reg.ttd_dekan_at!)} ${fmtTime(reg.ttd_dekan_at!)}</div>` : html`<div class="space"></div>`}
+    ${signed ? html`<div class="esign">Ditandatangani secara elektronik (TTE) pada ${fmtDate(reg.ttd_dekan_at!)} ${fmtTime(reg.ttd_dekan_at!)}. Versi sah adalah berkas PDF ber-TTE yang dapat diunduh di aplikasi.</div>` : html`<div class="space"></div>`}
     <strong><u>${k.nama_dekan || d?.nama || "...................................."}</u></strong><br>NIP ${k.nip_dekan || d?.nomor_induk || "...................."}</div></div>`;
 }
 
@@ -96,7 +96,7 @@ export type DocId =
   | "zoom"
   | "sk";
 
-export function renderDocument(db: DB, reg: Registration, id: DocId, k: Record<string, string>): string | null {
+export function renderDocument(db: DB, reg: Registration, id: DocId, k: Record<string, string>, opts: { penguji?: number } = {}): string | null {
   const m = nama(db, reg.mahasiswa_id);
   const p = panel(db, reg);
   const signed = !!reg.ttd_dekan_at;
@@ -169,6 +169,7 @@ export function renderDocument(db: DB, reg: Registration, id: DocId, k: Record<s
         !signed,
       );
     case "berita-acara": {
+      const rekap = rekapNilai(db, reg);
       const ketua = p.find((x) => x.peran === "Ketua Penguji") ?? p[0]!;
       const sek = p.find((x) => x.peran === "Sekretaris");
       return shell(
@@ -177,33 +178,69 @@ export function renderDocument(db: DB, reg: Registration, id: DocId, k: Record<s
         <p>Pada hari ini ${reg.jadwal_mulai ? fmtDay(reg.jadwal_mulai) : "...................."} pukul ${reg.jadwal_mulai ? fmtTime(reg.jadwal_mulai) : "......"},
           bertempat di ${raw(tempat(reg).toString())}, telah dilaksanakan Ujian Proposal Disertasi berdasarkan SK Dekan Nomor ${reg.nomor_sk ?? "...................."} atas:</p>
         ${mhsRows(db, reg)}<p>dengan tim penguji:</p>
-        <table class="b"><tr><th>No</th><th>Nama</th><th>Kedudukan</th><th>Nilai</th></tr>${p.map((x, i) => html`<tr><td>${i + 1}</td><td>${x.nama}</td><td>${x.peran}</td><td style="width:90px"></td></tr>`)}
-          <tr><td colspan="3" style="text-align:right"><strong>Rata-rata</strong></td><td></td></tr></table>
-        <p>Berdasarkan hasil ujian, proposal disertasi dinyatakan:<br>☐ Diterima tanpa perbaikan &nbsp; ☐ Diterima dengan perbaikan &nbsp; ☐ Ditolak / ujian ulang</p>
+        <table class="b"><tr><th>No</th><th>Nama</th><th>Kedudukan</th><th>NUR</th><th>Huruf</th></tr>${rekap.rows.map((x, i) => html`<tr><td>${i + 1}</td><td>${p[i]?.nama}</td><td>${x.peran}</td><td style="width:70px">${x.nur?.toFixed(2) ?? ""}</td><td style="width:60px">${x.huruf ?? ""}</td></tr>`)}
+          <tr><td colspan="3" style="text-align:right"><strong>Rata-rata</strong></td><td>${rekap.lengkap ? rekap.rata?.toFixed(2) : ""}</td><td>${rekap.lengkap ? rekap.huruf : ""}</td></tr></table>
+        <p>Berdasarkan hasil ujian, proposal disertasi mahasiswa tersebut dinyatakan:<br>☐ A. LULUS &nbsp; ☐ B. LULUS DENGAN PERBAIKAN &nbsp; ☐ C. TIDAK LULUS</p>
         <p>Catatan perbaikan:<br>......................................................................................................................................<br>......................................................................................................................................</p>
         <div class="sig2"><div>Ketua Penguji,<div class="space"></div><strong><u>${ketua.nama}</u></strong></div><div>Sekretaris,<div class="space"></div><strong><u>${sek?.nama ?? "...................................."}</u></strong></div></div>`,
         false,
       );
     }
     case "form-penilaian": {
-      const aspek = [
-        ["Latar belakang, urgensi, dan rumusan masalah", 15],
-        ["Kajian teori dan penelitian relevan (state of the art)", 20],
-        ["Kebaruan (novelty) dan kontribusi penelitian", 20],
-        ["Metode penelitian (desain, data, instrumen, analisis)", 25],
-        ["Sistematika dan kualitas penulisan", 10],
-        ["Penguasaan materi dan kemampuan presentasi", 10],
-      ] as const;
+      // Mengikuti "Format Penilaian Ujian Disertasi" FIP UNY: hasil ujian, format penilaian, saran perbaikan.
+      const scores = scoresOf(db, reg.id);
+      const members = panelOf(db, reg)
+        .map((x) => ({ ...x, ...nama(db, x.user_id)! }))
+        .filter((x) => !opts.penguji || x.user_id === opts.penguji);
+      const tgl = fmtDate(reg.jadwal_mulai ?? new Date().toISOString());
+      const koma = (n: number) => n.toFixed(1).replace(".", ",");
+      const ttd = (n: string) =>
+        html`<div class="sig"><div>${k.kota}, ${tgl}<br><br>Penguji,<div class="space"></div><strong><u>${n}</u></strong></div></div>`;
       return shell(
-        "Form Penilaian Ujian Proposal Disertasi",
-        html`${p.map(
-          (x, idx) => html`<div class="${idx ? "pb" : ""}">${kopHtml(k)}<h1>FORM PENILAIAN</h1><p class="c">UJIAN PROPOSAL DISERTASI</p>${mhsRows(db, reg)}
-          <table class="b"><tr><th>No</th><th>Aspek yang dinilai</th><th>Bobot (%)</th><th>Skor (0–100)</th><th>Bobot × Skor</th></tr>
-            ${aspek.map(([a, b], i) => html`<tr><td>${i + 1}</td><td>${a}</td><td class="c">${b}</td><td></td><td></td></tr>`)}
-            <tr><td colspan="2" style="text-align:right"><strong>Jumlah</strong></td><td class="c">100</td><td></td><td></td></tr></table>
-          <p>Nilai akhir = Σ(Bobot × Skor) / 100 = ..........</p><p>Saran/masukan:<br>......................................................................................................................................<br>......................................................................................................................................</p>
-          <div class="sig"><div>${x.peran},<div class="space"></div><strong><u>${x.nama}</u></strong><br>NIP ${x.nomor_induk ?? "...................."}</div></div></div>`,
-        )}`,
+        "Form Penilaian dan Masukan Ujian Proposal Disertasi",
+        html`${members.map((x, idx) => {
+          const sc = scores.find((s) => s.user_id === x.user_id);
+          const n = parseNilai(sc);
+          const filled = n.length === KOMPONEN_NILAI.length && n.every((v) => Number.isFinite(v));
+          const sum = filled ? KOMPONEN_NILAI.reduce((a, kk, i) => a + kk.bobot * n[i]!, 0) : null;
+          const nur = filled ? hitungNur(n) : null;
+          const kep = sc?.keputusan;
+          return html`<div class="${idx ? "pb" : ""}">${kopHtml(k)}
+          <h1 style="text-decoration:none">HASIL UJIAN PROPOSAL DISERTASI</h1>
+          <p>Pada hari ini, telah dilaksanakan Ujian Proposal Disertasi Program Doktor Fakultas Ilmu Pendidikan Universitas Negeri Yogyakarta:</p>
+          <table class="meta" style="margin:8px 0 8px 30px;width:auto"><tr><td>Nama Mahasiswa</td><td>: ${m?.nama}</td></tr><tr><td>Nomor Registrasi</td><td>: ${m?.nomor_induk ?? "—"}</td></tr>
+            <tr><td>Program Studi</td><td>: ${reg.prodi}</td></tr><tr><td>Judul</td><td>: ${reg.judul}</td></tr></table>
+          <p>Hasil Penilaian Ujian Proposal Disertasi, mahasiswa tersebut di atas dinyatakan</p>
+          <div style="margin-left:60px">${(Object.keys(KEPUTUSAN) as (keyof typeof KEPUTUSAN)[]).map((key) => html`<p style="margin:4px 0">${kep === key ? raw("<strong>☑") : "☐"} ${key}. ${KEPUTUSAN[key]}${kep === key ? raw("</strong>") : ""}</p>`)}</div>
+          ${ttd(x.nama)}
+
+          <div class="pb"></div>
+          <h1 style="text-decoration:none;margin-bottom:0">FORMAT PENILAIAN UJIAN PROPOSAL DISERTASI</h1><p class="c" style="margin-top:0"><strong>UNTUK PROGRAM S-3</strong></p>
+          <table class="meta" style="width:auto;margin-bottom:8px"><tr><td>Nama</td><td>: ${m?.nama}</td></tr><tr><td>No. Mahasiswa</td><td>: ${m?.nomor_induk ?? "—"}</td></tr><tr><td>Program Studi</td><td>: ${reg.prodi}</td></tr></table>
+          <table class="b"><tr><th>No.</th><th>KOMPONEN</th><th>BOBOT<br>(B)</th><th>NILAI ANGKA<br>(0 – 100)<br>(N)</th><th>BOBOT X NILAI<br>(B X N)</th></tr>
+            ${KOMPONEN_NILAI.map((kk, i) => html`<tr><td class="c">${kk.no}.</td><td>${kk.label}</td><td class="c">${koma(kk.bobot)}</td>
+              <td class="c">${filled ? n[i] : ""}</td><td class="c">${filled ? koma(kk.bobot * n[i]!) : ""}</td></tr>`)}
+            <tr><td></td><td><strong>Jumlah</strong></td><td class="c">${koma(TOTAL_BOBOT)}</td><td></td><td class="c"><strong>${sum === null ? "Σ (B X N)" : koma(sum)}</strong></td></tr></table>
+          <p><strong>NILAI UJIAN RATA-RATA (NUR)</strong> = Σ (B X N) / ${koma(TOTAL_BOBOT)} = <strong>${nur === null ? "............" : `${nur.toFixed(2).replace(".", ",")} (${hurufDari(nur)})`}</strong></p>
+          <div style="display:flex;gap:24px;align-items:flex-start">
+            <table class="b" style="width:40%"><tr><th colspan="2">KONVERSI SKOR PENILAIAN<br>UJIAN DISERTASI</th></tr><tr><th>SKOR<br>100</th><th>NILAI<br>HURUF</th></tr>
+              ${KONVERSI.map((kv) => html`<tr><td class="c">${kv.min} – ${kv.max}</td><td class="c">${kv.huruf}</td></tr>`)}</table>
+            <table class="b" style="width:60%"><tr><th colspan="2">ALOKASI WAKTU<br>UJIAN PROPOSAL DISERTASI</th></tr><tr><th>KEGIATAN</th><th>WAKTU</th></tr>
+              ${ALOKASI_WAKTU.map(([a, w]) => html`<tr><td>${a}</td><td class="c">${w}</td></tr>`)}</table>
+          </div>
+          ${ttd(x.nama)}
+
+          <div class="pb"></div>
+          <p>Setelah membaca dan mencerna isi Proposal Disertasi, dari:</p>
+          <table class="meta" style="margin:8px 0 8px 0;width:auto"><tr><td>Nama Mahasiswa</td><td>: ${m?.nama}</td></tr><tr><td>No. Registrasi</td><td>: ${m?.nomor_induk ?? "—"}</td></tr>
+            <tr><td>Program Studi</td><td>: ${reg.prodi}</td></tr><tr><td>Promotor 1</td><td>: ${p[0]?.nama}</td></tr><tr><td>Promotor 2</td><td>: ${p[1]?.nama}</td></tr></table>
+          <p>Terdapat beberapa SARAN yang perlu disampaikan, yaitu:</p>
+          <p><strong>SARAN PERBAIKAN</strong></p>
+          ${sc?.saran
+            ? html`<div style="white-space:pre-wrap;border-bottom:1px dotted #000;min-height:300px">${sc.saran}</div>`
+            : html`${Array.from({ length: 18 }, () => html`<div style="border-bottom:1px dotted #000;height:26px"></div>`)}`}
+          ${ttd(x.nama)}</div>`;
+        })}`,
         false,
       );
     }

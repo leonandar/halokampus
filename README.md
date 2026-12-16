@@ -19,8 +19,6 @@ ia berada di atas sistem PMB dan, selama penelitian, memakai mock API berdata `D
 | [`docs/RENCANA.md`](docs/RENCANA.md) | Rencana & status fase |
 | [`docs/screenshots/`](docs/screenshots) | Tangkapan layar (dibuat otomatis oleh uji E2E) |
 
-Aplikasi terpisah di repositori ini: [`apps/ujian-proposal`](apps/ujian-proposal/README.md) — Layanan Pendaftaran Ujian Proposal Disertasi FIP UNY (implementasi SOP, jalankan dengan `pnpm dev:ujian`).
-
 Status: **Fase 4 (pengerasan & dokumentasi)** selesai — seluruh fase rencana awal. Panduan pengguna per peran dan instalasi server lengkap disusun pada Fase 4.
 
 ## Prasyarat

@@ -6,7 +6,8 @@ import {
   WorkflowError,
   availableActions,
   currentStepIndex,
-  isOverdue,
+  hitungNur,
+  hurufDari,
   stepStates,
   transition,
   type Facts,
@@ -23,6 +24,7 @@ const ok: Facts = {
   nomorUndangan: "B/1",
   nomorSk: "1/KPT",
   checklistSemuaSesuai: true,
+  tteLengkap: true,
 };
 const rel = (...r: Relation[]) => new Set(r);
 
@@ -80,14 +82,24 @@ describe("mesin alur SOP", () => {
       for (const r of def.rules) expect(availableActions(r.from, rel("keuangan"), ok).map((a) => a.id)).not.toContain(id);
   });
 
-  it("status tahap dan SLA", () => {
+  it("TTE: Dekan hanya dapat mengesahkan bila undangan & SK sudah ber-TTE", () => {
+    expect(() => transition("ttd_undangan", "MENUNGGU_TTD_DEKAN", rel("dekan"), { ...ok, tteLengkap: false })).toThrow(/TTE/);
+  });
+
+  it("status tahap", () => {
     const st = stepStates("PENJADWALAN");
     expect(st[STEPS.findIndex((s) => s.code === "5")]).toBe("aktif");
     expect(st[0]).toBe("selesai");
     expect(st.at(-1)).toBe("menunggu");
-    const t0 = new Date("2027-01-01T00:00:00Z");
-    expect(isOverdue(t0.toISOString(), 24, new Date("2027-01-02T01:00:00Z"))).toBe(true);
-    expect(isOverdue(t0.toISOString(), 24, new Date("2027-01-01T23:00:00Z"))).toBe(false);
-    expect(isOverdue(t0.toISOString(), 0, new Date("2030-01-01T00:00:00Z"))).toBe(false);
+  });
+
+  it("NUR dan konversi huruf mengikuti format penilaian FIP", () => {
+    expect(hitungNur([80, 80, 80, 80, 80, 80, 80, 80])).toBe(80);
+    // Σ(B×N) = 1*90+1.5*80+1.5*70+1*85+1.5*75+1*88+1.5*82+1*90 = 813.5 → /10 = 81.35
+    expect(hitungNur([90, 80, 70, 85, 75, 88, 82, 90])).toBe(81.35);
+    expect(hurufDari(81.35)).toBe("A-");
+    expect(hurufDari(85.6)).toBe("A");
+    expect(hurufDari(40)).toBe("E");
+    expect(hurufDari(41)).toBe("D");
   });
 });

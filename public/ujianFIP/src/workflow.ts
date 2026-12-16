@@ -61,8 +61,8 @@ export const STATUS_LABEL: Record<Status, string> = {
   MENUNGGU_DEKAN_PENGUJI: "Usulan tim penguji menunggu persetujuan Dekan",
   PENJADWALAN: "Koordinasi jadwal ujian",
   JADWAL_DISEPAKATI: "Jadwal disepakati — penyusunan output ujian",
-  MENUNGGU_TTD_DEKAN: "Undangan menunggu TTD & cap Dekan",
-  SIAP_DISTRIBUSI: "Undangan sah — siap didistribusikan",
+  MENUNGGU_TTD_DEKAN: "Undangan & SK menunggu TTE Dekan",
+  SIAP_DISTRIBUSI: "Undangan & SK ber-TTE — siap didistribusikan",
   TERDISTRIBUSI: "Terdistribusi — menunggu konfirmasi penerimaan",
   SELESAI: "Selesai — seluruh penerima telah menerima",
 };
@@ -180,13 +180,13 @@ export const ACTIONS: Record<ActionId, ActionDef> = {
     tone: "primary",
   },
   ajukan_ttd: {
-    label: "Buat output ujian & mintakan TTD + cap Dekan",
+    label: "Buat output ujian & mintakan TTE Dekan",
     step: "6a",
     rules: [{ from: "JADWAL_DISEPAKATI", by: "admin", to: "MENUNGGU_TTD_DEKAN" }],
     tone: "primary",
   },
   ttd_undangan: {
-    label: "Tandatangani & bubuhkan cap pada undangan",
+    label: "Tandatangani undangan & SK Ujian dengan TTE BSrE",
     step: "6b",
     rules: [{ from: "MENUNGGU_TTD_DEKAN", by: "dekan", to: "SIAP_DISTRIBUSI" }],
     tone: "primary",
@@ -199,7 +199,7 @@ export const ACTIONS: Record<ActionId, ActionDef> = {
     tone: "danger",
   },
   distribusikan: {
-    label: "Kirim undangan, perangkat ujian & SK ke Tim Penguji, Keuangan, Mahasiswa",
+    label: "Kirim undangan & SK ber-TTE serta perangkat ujian ke Tim Penguji, Keuangan, Mahasiswa",
     step: "6c",
     rules: [{ from: "SIAP_DISTRIBUSI", by: "admin", to: "TERDISTRIBUSI" }],
     tone: "primary",
@@ -217,6 +217,8 @@ export interface Facts {
   nomorUndangan: string | null;
   nomorSk: string | null;
   checklistSemuaSesuai: boolean;
+  /** Undangan & SK versi terkini sudah ber-TTE. */
+  tteLengkap: boolean;
 }
 
 export const MIN_PENGUJI = 1;
@@ -248,6 +250,8 @@ export function precondition(action: ActionId, f: Facts): string | null {
       if (!f.nomorSk) return "Isi nomor SK Ujian.";
       if (f.mode === "daring" && !f.zoomLink) return "Link Zoom wajib untuk ujian daring.";
       return null;
+    case "ttd_undangan":
+      return f.tteLengkap ? null : "Undangan dan SK Ujian belum ditandatangani secara elektronik (TTE BSrE).";
     default:
       return null;
   }
@@ -316,7 +320,8 @@ export interface Step {
   output: string;
   /** Status yang menandakan tahap ini sedang berlangsung. */
   aktif: Status[];
-  defaultSlaJam: number;
+  /** Batas waktu layanan bawaan dalam hari kerja (0 = tidak dipantau). */
+  defaultSlaHari: number;
 }
 
 export const STEPS: Step[] = [
@@ -327,7 +332,7 @@ export const STEPS: Step[] = [
     kelengkapan: "Draf proposal disertasi & format lembar persetujuan",
     output: "Proposal disertasi siap disahkan",
     aktif: ["DRAF"],
-    defaultSlaJam: 0,
+    defaultSlaHari: 0,
   },
   {
     code: "1b",
@@ -336,7 +341,7 @@ export const STEPS: Step[] = [
     kelengkapan: "Proposal disertasi & lembar persetujuan",
     output: "Persetujuan Tim Promotor",
     aktif: ["MENUNGGU_PROMOTOR", "MENUNGGU_KOPROMOTOR"],
-    defaultSlaJam: 72,
+    defaultSlaHari: 3,
   },
   {
     code: "1c",
@@ -345,7 +350,7 @@ export const STEPS: Step[] = [
     kelengkapan: "Lembar persetujuan ber-TTD Tim Promotor",
     output: "Persetujuan Koordinator Prodi",
     aktif: ["MENUNGGU_KOORPRODI"],
-    defaultSlaJam: 48,
+    defaultSlaHari: 2,
   },
   {
     code: "1d",
@@ -354,7 +359,7 @@ export const STEPS: Step[] = [
     kelengkapan: "Lembar persetujuan ber-TTD Koord. Prodi",
     output: "Lembar persetujuan bertanda tangan lengkap",
     aktif: ["MENUNGGU_DEKAN"],
-    defaultSlaJam: 48,
+    defaultSlaHari: 2,
   },
   {
     code: "2",
@@ -364,7 +369,7 @@ export const STEPS: Step[] = [
     kelengkapan: "Data mahasiswa, proposal disetujui, dokumen pendukung",
     output: "Data & berkas pendaftaran terkirim di sistem",
     aktif: ["LEMBAR_DISAHKAN", "DIKEMBALIKAN"],
-    defaultSlaJam: 0,
+    defaultSlaHari: 0,
   },
   {
     code: "3",
@@ -373,7 +378,7 @@ export const STEPS: Step[] = [
     kelengkapan: "Berkas pendaftaran unggahan mahasiswa",
     output: "Status kelengkapan dokumen terverifikasi",
     aktif: ["MENUNGGU_VERIFIKASI"],
-    defaultSlaJam: 48,
+    defaultSlaHari: 2,
   },
   {
     code: "4a",
@@ -382,7 +387,7 @@ export const STEPS: Step[] = [
     kelengkapan: "Berkas lengkap & draf permohonan tim penguji",
     output: "Permohonan tim penguji ke Koord. Prodi",
     aktif: ["TERVERIFIKASI"],
-    defaultSlaJam: 24,
+    defaultSlaHari: 1,
   },
   {
     code: "4b",
@@ -391,7 +396,7 @@ export const STEPS: Step[] = [
     kelengkapan: "Permohonan tim penguji dari Admin Ujian",
     output: "Usulan tim penguji diteruskan ke Dekan",
     aktif: ["MENUNGGU_KOORPRODI_PENGUJI"],
-    defaultSlaJam: 48,
+    defaultSlaHari: 2,
   },
   {
     code: "4c",
@@ -400,7 +405,7 @@ export const STEPS: Step[] = [
     kelengkapan: "Usulan tim penguji dari Koord. Prodi",
     output: "Persetujuan resmi tim penguji oleh Dekan",
     aktif: ["MENUNGGU_DEKAN_PENGUJI"],
-    defaultSlaJam: 48,
+    defaultSlaHari: 2,
   },
   {
     code: "5",
@@ -409,41 +414,41 @@ export const STEPS: Step[] = [
     kelengkapan: "Persetujuan tim penguji & sarana komunikasi",
     output: "Kesepakatan jadwal pelaksanaan ujian",
     aktif: ["PENJADWALAN"],
-    defaultSlaJam: 120,
+    defaultSlaHari: 5,
   },
   {
     code: "6a",
     uraian:
-      "Membuat draft undangan, berita acara, form penilaian, daftar hadir, link Zoom (jika daring), dan SK Ujian; memintakan TTD & cap undangan ke Dekan.",
+      "Membuat draft undangan, berita acara, form penilaian, daftar hadir, link Zoom (jika daring), dan SK Ujian; memintakan TTE undangan & SK ke Dekan.",
     lanes: { "Admin Ujian": "■ Proses" },
     kelengkapan: "Kesepakatan jadwal, format perangkat ujian, akun Zoom (jika daring)",
     output: "Draft undangan, berita acara, form penilaian, daftar hadir, link Zoom & SK Ujian",
     aktif: ["JADWAL_DISEPAKATI"],
-    defaultSlaJam: 48,
+    defaultSlaHari: 2,
   },
   {
     code: "6b",
-    uraian: "Menandatangani dan membubuhkan cap pada undangan ujian proposal disertasi.",
-    lanes: { "Dekan FIP UNY": "✓ TTD & Cap" },
+    uraian: "Menandatangani undangan ujian dan SK Ujian proposal disertasi secara elektronik (TTE BSrE).",
+    lanes: { "Dekan FIP UNY": "✓ TTE BSrE" },
     kelengkapan: "Draft undangan ujian dari Admin Ujian",
-    output: "Undangan ujian sah bertanda tangan & cap Dekan",
+    output: "Undangan & SK Ujian sah ber-TTE Dekan",
     aktif: ["MENUNGGU_TTD_DEKAN"],
-    defaultSlaJam: 48,
+    defaultSlaHari: 2,
   },
   {
     code: "6c",
     uraian:
-      "Mengirimkan undangan (ber-TTD & cap Dekan), berita acara, form penilaian, daftar hadir, link Zoom (jika daring), dan SK Ujian kepada Tim Penguji, Bagian Keuangan Fakultas, dan Mahasiswa.",
+      "Mengirimkan undangan & SK Ujian ber-TTE Dekan, berita acara, form penilaian, daftar hadir, link Zoom (jika daring), kepada Tim Penguji, Bagian Keuangan Fakultas, dan Mahasiswa.",
     lanes: {
       Mahasiswa: "◎ Terima",
       "Admin Ujian": "■ Distribusi",
       "Tim Penguji": "◎ Terima",
       "Bag. Keuangan Fakultas": "◎ Terima",
     },
-    kelengkapan: "Undangan ber-TTD & cap Dekan, perangkat ujian, link Zoom (jika daring), SK Ujian",
+    kelengkapan: "Undangan & SK Ujian ber-TTE Dekan, perangkat ujian, link Zoom (jika daring)",
     output: "Seluruh output & SK Ujian diterima Tim Penguji, Bag. Keuangan Fakultas & Mahasiswa",
     aktif: ["SIAP_DISTRIBUSI", "TERDISTRIBUSI"],
-    defaultSlaJam: 24,
+    defaultSlaHari: 1,
   },
 ];
 
@@ -469,18 +474,67 @@ export type DocType = (typeof DOC_TYPES)[number]["id"];
 
 /** Enam output wajib Admin Ujian (SOP butir 2.2). */
 export const OUTPUTS = [
-  { id: "undangan", label: "Undangan ujian (TTD & cap Dekan)" },
+  { id: "undangan", label: "Undangan ujian (TTE BSrE Dekan)" },
   { id: "berita-acara", label: "Berita acara ujian proposal" },
   { id: "form-penilaian", label: "Form penilaian ujian proposal" },
   { id: "daftar-hadir", label: "Daftar hadir ujian proposal" },
   { id: "zoom", label: "Link Zoom (jika daring)" },
-  { id: "sk", label: "SK Ujian proposal disertasi" },
+  { id: "sk", label: "SK Ujian proposal disertasi (TTE BSrE Dekan)" },
 ] as const;
 
 export const PERAN_UJI = ["Ketua Penguji", "Sekretaris", "Penguji Utama", "Penguji"] as const;
 
-/** Lewat batas SLA? jam = 0 berarti tidak dipantau. */
-export function isOverdue(sinceIso: string, slaJam: number, now = new Date()): boolean {
-  if (!slaJam) return false;
-  return now.getTime() - new Date(sinceIso).getTime() > slaJam * 3600_000;
+/* ------------------------------------------------------------------ */
+/* Form penilaian (mengikuti Format Penilaian Ujian Disertasi FIP UNY)  */
+/* ------------------------------------------------------------------ */
+
+export const KOMPONEN_NILAI = [
+  { no: 1, label: "Struktur/logika pemikiran dalam penulisan disertasi", bobot: 1.0 },
+  { no: 2, label: "Kedalaman dan keluasan teori keilmuan yang relevan dengan disertasi", bobot: 1.5 },
+  { no: 3, label: "Argumentasi teoretis dalam menyusun kerangka berpikir", bobot: 1.5 },
+  { no: 4, label: "Orisinalitas", bobot: 1.0 },
+  { no: 5, label: "Metode: Teknik pengumpulan/keabsahan/analisis data", bobot: 1.5 },
+  { no: 6, label: "Kemanfaatan temuan penelitian untuk pengembangan ilmu pengetahuan dan teknologi", bobot: 1.0 },
+  { no: 7, label: "Kejelasan presentasi dan argumentasi secara lisan", bobot: 1.5 },
+  { no: 8, label: "Penggunaan bahasa baku", bobot: 1.0 },
+] as const;
+export const TOTAL_BOBOT = KOMPONEN_NILAI.reduce((a, k) => a + k.bobot, 0);
+
+export const KONVERSI = [
+  { min: 86, max: 100, huruf: "A" },
+  { min: 81, max: 85, huruf: "A-" },
+  { min: 76, max: 80, huruf: "B+" },
+  { min: 71, max: 75, huruf: "B" },
+  { min: 66, max: 70, huruf: "B-" },
+  { min: 61, max: 65, huruf: "C+" },
+  { min: 56, max: 60, huruf: "C" },
+  { min: 41, max: 55, huruf: "D" },
+  { min: 0, max: 40, huruf: "E" },
+] as const;
+
+export const ALOKASI_WAKTU = [
+  ["Pembukaan", "15 menit"],
+  ["Pemaparan Ringkasan Proposal Disertasi", "20 menit"],
+  ["Penguji Utama I", "20 menit"],
+  ["Penguji Utama II", "20 menit"],
+  ["Promotor", "10 menit"],
+  ["Kopromotor", "10 menit"],
+  ["Sekretaris", "10 menit"],
+  ["Ketua Penguji", "10 menit"],
+  ["Hasil dan Penutup", "5 menit"],
+] as const;
+
+export const KEPUTUSAN = { A: "LULUS", B: "LULUS DENGAN PERBAIKAN", C: "TIDAK LULUS" } as const;
+export type Keputusan = keyof typeof KEPUTUSAN;
+
+/** Nilai Ujian Rata-rata (NUR) = Σ(B × N) / ΣB (10,0), dibulatkan 2 desimal. */
+export function hitungNur(nilai: readonly number[]): number {
+  const sum = KOMPONEN_NILAI.reduce((a, k, i) => a + k.bobot * (nilai[i] ?? 0), 0);
+  return Math.round((sum / TOTAL_BOBOT) * 100) / 100;
+}
+
+/** Konversi skor ke huruf; skor dibulatkan ke bilangan bulat terdekat lebih dulu. */
+export function hurufDari(skor: number): string {
+  const s = Math.round(skor);
+  return KONVERSI.find((k) => s >= k.min && s <= k.max)?.huruf ?? "E";
 }

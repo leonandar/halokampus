@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL,
   prodi TEXT,
   password_hash TEXT NOT NULL,
+  telepon TEXT,
+  nik TEXT,
   aktif INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS sessions (
@@ -116,6 +118,50 @@ CREATE TABLE IF NOT EXISTS notifications (
   at TEXT NOT NULL,
   dibaca INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS signed_docs (
+  id INTEGER PRIMARY KEY,
+  reg_id INTEGER NOT NULL REFERENCES registrations(id),
+  jenis TEXT NOT NULL,
+  path TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  id_dokumen TEXT,
+  signer_id INTEGER NOT NULL REFERENCES users(id),
+  signed_at TEXT NOT NULL,
+  aktif INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS outbox (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER REFERENCES users(id),
+  reg_id INTEGER REFERENCES registrations(id),
+  channel TEXT NOT NULL,
+  tujuan TEXT NOT NULL,
+  subjek TEXT NOT NULL,
+  pesan TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'antri',
+  percobaan INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  next_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  sent_at TEXT
+);
+CREATE TABLE IF NOT EXISTS reminders (
+  reg_id INTEGER NOT NULL REFERENCES registrations(id),
+  status_since TEXT NOT NULL,
+  at TEXT NOT NULL,
+  PRIMARY KEY (reg_id, status_since)
+);
+CREATE TABLE IF NOT EXISTS scores (
+  reg_id INTEGER NOT NULL REFERENCES registrations(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  nilai TEXT NOT NULL,
+  keputusan TEXT,
+  saran TEXT,
+  submitted_at TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (reg_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status, next_at);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -130,6 +176,10 @@ export function openDb(path: string): DB {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec(SCHEMA);
+  // Migrasi ringan untuk basis data versi sebelumnya.
+  const cols = new Set((db.prepare("PRAGMA table_info(users)").all() as { name: string }[]).map((c) => c.name));
+  if (!cols.has("telepon")) db.exec("ALTER TABLE users ADD COLUMN telepon TEXT");
+  if (!cols.has("nik")) db.exec("ALTER TABLE users ADD COLUMN nik TEXT");
   return db;
 }
 
@@ -172,6 +222,8 @@ export interface User {
   nomor_induk: string | null;
   role: import("./workflow.js").Role;
   prodi: string | null;
+  telepon: string | null;
+  nik: string | null;
   aktif: number;
 }
 

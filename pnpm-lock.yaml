@@ -139,8 +139,6 @@ importers:
         specifier: 5.12.8
         version: 5.12.8
 
-  apps/ujian-proposal: {}
-
   apps/web:
     dependencies:
       '@hk/shared':

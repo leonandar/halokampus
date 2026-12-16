@@ -1,10 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, extname } from "node:path";
+import { createHash } from "node:crypto";
 import { all, get, run, tx, nowIso, getSetting, type DB, type Registration, type User } from "./db.js";
+import { enqueue } from "./notifier.js";
+import { parseLibur, slaInfo, type SlaInfo } from "./calendar.js";
 import {
   ACTIONS,
   DOC_TYPES,
+  KEPUTUSAN,
+  KOMPONEN_NILAI,
+  currentStepIndex,
+  hitungNur,
+  hurufDari,
   MAX_PENGUJI,
   PERAN_UJI,
   STATUS_LABEL,
@@ -15,6 +23,7 @@ import {
   type ActionId,
   type DocType,
   type Facts,
+  type Keputusan,
   type Relation,
   type Status,
 } from "./workflow.js";
@@ -107,16 +116,60 @@ export function factsOf(db: DB, reg: Registration): Facts {
     nomorUndangan: reg.nomor_undangan,
     nomorSk: reg.nomor_sk,
     checklistSemuaSesuai: DOC_TYPES.filter((d) => d.wajib).every((d) => cl[d.id]?.ok) && !!cl["lembar"]?.ok,
+    tteLengkap: signedDocs(db, reg.id).length === 2,
   };
 }
 
 /* ---------------- notifikasi & riwayat ---------------- */
 
-export function notify(db: DB, userIds: Iterable<number>, regId: number | null, pesan: string) {
+/** Notifikasi dalam aplikasi + antrean email/WhatsApp (sesuai kanal yang diaktifkan Admin). */
+export function notify(db: DB, userIds: Iterable<number>, regId: number | null, pesan: string, subjek = "Layanan Ujian Proposal Disertasi FIP UNY") {
   const at = nowIso();
-  for (const uid of new Set(userIds)) {
+  const ids = [...new Set(userIds)];
+  for (const uid of ids) {
     run(db, "INSERT INTO notifications(user_id, reg_id, pesan, at) VALUES (?, ?, ?, ?)", uid, regId, pesan, at);
   }
+  enqueue(db, ids, regId, subjek, pesan);
+}
+
+export interface SignedDoc {
+  id: number;
+  jenis: "undangan" | "sk";
+  path: string;
+  sha256: string;
+  mode: string;
+  id_dokumen: string | null;
+  signer_id: number;
+  signed_at: string;
+}
+export function signedDocs(db: DB, regId: number): SignedDoc[] {
+  return all<SignedDoc>(db, "SELECT * FROM signed_docs WHERE reg_id = ? AND aktif = 1 ORDER BY jenis", regId);
+}
+
+/** Menyimpan undangan & SK ber-TTE lalu menjalankan transisi 6b dalam satu transaksi. */
+export function storeSignedAndApprove(
+  db: DB,
+  uploadDir: string,
+  user: User,
+  regId: number,
+  docs: { jenis: "undangan" | "sk"; pdf: Buffer; idDokumen: string | null }[],
+  mode: string,
+) {
+  const dir = join(uploadDir, String(regId), "tte");
+  mkdirSync(dir, { recursive: true });
+  const at = nowIso();
+  const saved = docs.map((d) => {
+    const name = `${d.jenis}-${randomUUID()}.pdf`;
+    writeFileSync(join(dir, name), d.pdf);
+    return { ...d, rel: join(String(regId), "tte", name), sha: createHash("sha256").update(d.pdf).digest("hex") };
+  });
+  return tx(db, () => {
+    run(db, "UPDATE signed_docs SET aktif = 0 WHERE reg_id = ?", regId);
+    for (const d of saved)
+      run(db, "INSERT INTO signed_docs(reg_id, jenis, path, sha256, mode, id_dokumen, signer_id, signed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        regId, d.jenis, d.rel, d.sha, mode, d.idDokumen, user.id, at);
+    return doActionInTx(db, user, regId, "ttd_undangan");
+  });
 }
 
 function usersByRole(db: DB, role: string, prodi?: string): number[] {
@@ -225,6 +278,7 @@ export function createRegistration(db: DB, user: User, d: RegInput): number {
     );
     const reg = getReg(db, Number(res.lastInsertRowid))!;
     logEvent(db, reg, user.id, "Membuat draf pendaftaran", "1a", undefined, "DRAF");
+    if (d.telepon?.trim()) run(db, "UPDATE users SET telepon = COALESCE(telepon, ?) WHERE id = ?", d.telepon.trim(), user.id);
     return reg.id;
   });
 }
@@ -428,7 +482,12 @@ export function actionsFor(db: DB, user: User, reg: Registration) {
 
 export function doAction(db: DB, user: User, regId: number, action: ActionId, note?: string) {
   if (!(action in ACTIONS)) throw new WorkflowError("Aksi tidak dikenal.");
-  return tx(db, () => {
+  if (action === "ttd_undangan") throw new WorkflowError("Gunakan formulir TTE BSrE untuk menandatangani undangan & SK.");
+  return tx(db, () => doActionInTx(db, user, regId, action, note));
+}
+
+function doActionInTx(db: DB, user: User, regId: number, action: ActionId, note?: string): Status {
+  {
     const reg = getReg(db, regId);
     if (!reg) throw new WorkflowError("Pendaftaran tidak ditemukan.");
     const rel = relationsOf(db, user, reg);
@@ -463,6 +522,10 @@ export function doAction(db: DB, user: User, regId: number, action: ActionId, no
       case "ttd_undangan":
         run(db, "UPDATE registrations SET ttd_dekan_at = ?, ttd_dekan_id = ? WHERE id = ?", at, user.id, reg.id);
         break;
+      case "kembalikan_undangan":
+        run(db, "UPDATE signed_docs SET aktif = 0 WHERE reg_id = ?", reg.id);
+        run(db, "UPDATE registrations SET ttd_dekan_at = NULL, ttd_dekan_id = NULL WHERE id = ?", reg.id);
+        break;
       case "distribusikan": {
         const rows: [number, string][] = [
           [reg.mahasiswa_id, "Mahasiswa"],
@@ -483,10 +546,16 @@ export function doAction(db: DB, user: User, regId: number, action: ActionId, no
     setStatus(db, reg, to);
     logEvent(db, reg, user.id, ACTIONS[action].label, stepCode, from, to, note);
 
-    const pesan = `${reg.kode}: ${STATUS_LABEL[to]}${note?.trim() ? ` — catatan: ${note.trim()}` : ""}`;
-    notify(db, [reg.mahasiswa_id, ...actorsFor(db, { ...reg, status: to }, to)].filter((id) => id !== user.id), reg.id, pesan);
+    let pesan = `${reg.kode}: ${STATUS_LABEL[to]}${note?.trim() ? ` — catatan: ${note.trim()}` : ""}`;
+    if (to === "TERDISTRIBUSI") {
+      const r = getReg(db, reg.id)!;
+      pesan += `\nUjian proposal disertasi "${r.judul}" dijadwalkan ${r.jadwal_mulai ? fmtDateTime(r.jadwal_mulai) : "-"}, ${r.mode === "daring" ? `daring melalui Zoom: ${r.zoom_link ?? "-"}${r.zoom_meeting_id ? ` (ID ${r.zoom_meeting_id}${r.zoom_passcode ? `, passcode ${r.zoom_passcode}` : ""})` : ""}` : `luring di ${r.ruang ?? "-"}`}. Undangan, SK Ujian ber-TTE, dan perangkat ujian dapat diunduh di aplikasi; mohon konfirmasi penerimaan.`;
+    } else if (actorsFor(db, { ...reg, status: to }, to).length) {
+      pesan += "\nMohon tindak lanjut melalui aplikasi.";
+    }
+    notify(db, [reg.mahasiswa_id, ...actorsFor(db, { ...reg, status: to }, to)].filter((id) => id !== user.id), reg.id, pesan, `${reg.kode} — ${STATUS_LABEL[to]}`);
     return to;
-  });
+  }
 }
 
 export function confirmReceipt(db: DB, user: User, reg: Registration) {
@@ -510,9 +579,127 @@ export function confirmReceipt(db: DB, user: User, reg: Registration) {
 
 /* ---------------- kotak tugas & SLA ---------------- */
 
-export function slaHours(db: DB, stepCode: string): number {
-  const def = STEPS.find((s) => s.code === stepCode)?.defaultSlaJam ?? 0;
-  return Number(getSetting(db, `sla.${stepCode}`, String(def))) || 0;
+/** Batas waktu tahap dalam hari kerja (Pengaturan → Batas waktu). */
+export function slaHari(db: DB, stepCode: string): number {
+  const def = STEPS.find((s) => s.code === stepCode)?.defaultSlaHari ?? 0;
+  return Number(getSetting(db, `sla_hari.${stepCode}`, String(def))) || 0;
+}
+
+export function hariLibur(db: DB): Set<string> {
+  return parseLibur(getSetting(db, "sla.libur", ""));
+}
+
+export function slaOf(db: DB, reg: Registration, now = new Date()): SlaInfo | null {
+  const i = currentStepIndex(reg.status);
+  const st = STEPS[i];
+  if (!st) return null;
+  return slaInfo(new Date(reg.status_since), slaHari(db, st.code), hariLibur(db), now);
+}
+
+/** Mengirim pengingat satu kali untuk setiap tahap yang melewati batas waktu. */
+export function sendReminders(db: DB, now = new Date()): number {
+  let n = 0;
+  for (const reg of all<Registration>(db, "SELECT * FROM registrations WHERE status <> 'SELESAI'")) {
+    const sla = slaOf(db, reg, now);
+    if (!sla?.terlambat) continue;
+    if (get(db, "SELECT 1 FROM reminders WHERE reg_id = ? AND status_since = ?", reg.id, reg.status_since)) continue;
+    const st = STEPS[currentStepIndex(reg.status)]!;
+    tx(db, () => {
+      run(db, "INSERT INTO reminders(reg_id, status_since, at) VALUES (?, ?, ?)", reg.id, reg.status_since, nowIso());
+      const actors = actorsFor(db, reg, reg.status);
+      notify(db, [...actors, ...usersByRole(db, "admin")], reg.id,
+        `${reg.kode}: tahap ${st.code} (${STATUS_LABEL[reg.status]}) melewati batas waktu ${sla.hari} hari kerja (batas ${fmtDateTime(sla.batas.toISOString())}). Mohon segera ditindaklanjuti.`,
+        `Pengingat batas waktu — ${reg.kode}`);
+    });
+    n++;
+  }
+  return n;
+}
+
+/* ---------------- profil ---------------- */
+
+export function updateProfile(db: DB, user: User, d: { telepon?: string; nik?: string }) {
+  const tel = d.telepon?.trim() || null;
+  const nik = d.nik?.replace(/\s/g, "") || null;
+  if (nik && !/^\d{16}$/.test(nik)) throw new WorkflowError("NIK harus 16 digit angka.");
+  if (tel && !/^[+\d][\d\s-]{7,18}$/.test(tel)) throw new WorkflowError("Nomor WhatsApp tidak valid.");
+  run(db, "UPDATE users SET telepon = ?, nik = ? WHERE id = ?", tel, nik, user.id);
+}
+
+/* ---------------- penilaian ujian ---------------- */
+
+export interface ScoreRow {
+  reg_id: number;
+  user_id: number;
+  nilai: string;
+  keputusan: Keputusan | null;
+  saran: string | null;
+  submitted_at: string | null;
+  updated_at: string;
+}
+
+export function panelOf(db: DB, reg: Registration) {
+  return [
+    { user_id: reg.promotor_id, peran: "Promotor" },
+    { user_id: reg.kopromotor_id, peran: "Ko-promotor" },
+    ...examinersOf(db, reg.id).map((e) => ({ user_id: e.user_id, peran: e.peran })),
+  ];
+}
+
+export function scoresOf(db: DB, regId: number): ScoreRow[] {
+  return all<ScoreRow>(db, "SELECT * FROM scores WHERE reg_id = ?", regId);
+}
+
+export function parseNilai(s: ScoreRow | undefined): number[] {
+  try {
+    const v = JSON.parse(s?.nilai ?? "[]") as unknown;
+    return Array.isArray(v) ? v.map((x) => (typeof x === "number" ? x : NaN)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function canScore(db: DB, user: User, reg: Registration) {
+  return (reg.status === "TERDISTRIBUSI" || reg.status === "SELESAI") && panelOf(db, reg).some((p) => p.user_id === user.id);
+}
+
+export function saveScore(db: DB, user: User, reg: Registration, d: { nilai: (number | null)[]; keputusan: string | null; saran: string; kirim: boolean }) {
+  if (!canScore(db, user, reg)) throw new WorkflowError("Penilaian hanya diisi Tim Promotor dan Tim Penguji setelah undangan didistribusikan.");
+  const prev = get<ScoreRow>(db, "SELECT * FROM scores WHERE reg_id = ? AND user_id = ?", reg.id, user.id);
+  if (prev?.submitted_at) throw new WorkflowError("Penilaian sudah dikirim dan terkunci.");
+  if (d.nilai.length !== KOMPONEN_NILAI.length) throw new WorkflowError("Jumlah komponen nilai tidak sesuai.");
+  for (const n of d.nilai) if (n !== null && (!Number.isFinite(n) || n < 0 || n > 100)) throw new WorkflowError("Nilai angka harus 0–100.");
+  if (d.keputusan && !(d.keputusan in KEPUTUSAN)) throw new WorkflowError("Keputusan tidak dikenal.");
+  if (d.kirim && (d.nilai.some((n) => n === null) || !d.keputusan)) throw new WorkflowError("Lengkapi semua nilai dan keputusan sebelum mengirim.");
+  const at = nowIso();
+  tx(db, () => {
+    run(db, `INSERT INTO scores(reg_id, user_id, nilai, keputusan, saran, submitted_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(reg_id, user_id) DO UPDATE SET nilai = excluded.nilai, keputusan = excluded.keputusan, saran = excluded.saran,
+      submitted_at = excluded.submitted_at, updated_at = excluded.updated_at`,
+      reg.id, user.id, JSON.stringify(d.nilai), d.keputusan, d.saran.trim().slice(0, 5000) || null, d.kirim ? at : null, at);
+    if (d.kirim) {
+      const nur = hitungNur(d.nilai as number[]);
+      logEvent(db, reg, user.id, `Mengirim penilaian ujian (NUR ${nur.toFixed(2)}, ${hurufDari(nur)})`, null);
+      const panel = panelOf(db, reg);
+      const done = all<{ user_id: number }>(db, "SELECT user_id FROM scores WHERE reg_id = ? AND submitted_at IS NOT NULL", reg.id).length;
+      if (done === panel.length)
+        notify(db, [reg.mahasiswa_id, ...usersByRole(db, "admin"), ...panel.map((p) => p.user_id)], reg.id,
+          `${reg.kode}: seluruh penguji telah mengirim penilaian ujian proposal. Rekap nilai dan saran perbaikan tersedia di aplikasi.`,
+          `${reg.kode} — Rekap penilaian ujian proposal`);
+    }
+  });
+}
+
+export function rekapNilai(db: DB, reg: Registration) {
+  const scores = scoresOf(db, reg.id);
+  const rows = panelOf(db, reg).map((p) => {
+    const s = scores.find((x) => x.user_id === p.user_id && x.submitted_at);
+    const nur = s ? hitungNur(parseNilai(s)) : null;
+    return { ...p, score: s, nur, huruf: nur === null ? null : hurufDari(nur) };
+  });
+  const done = rows.filter((r) => r.nur !== null);
+  const rata = done.length ? Math.round((done.reduce((a, r) => a + r.nur!, 0) / done.length) * 100) / 100 : null;
+  return { rows, rata, huruf: rata === null ? null : hurufDari(rata), lengkap: done.length === rows.length };
 }
 
 export interface Task {

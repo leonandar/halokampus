@@ -4,8 +4,31 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/app.js";
-import { get, openDb, type DB } from "../src/db.js";
+import { get, openDb, setSetting, type DB } from "../src/db.js";
 import { seedDemo } from "../src/seed.js";
+import { processOutbox, type Mail } from "../src/notifier.js";
+import { sendReminders } from "../src/service.js";
+
+const mails: Mail[] = [];
+const was: { target: string; message: string }[] = [];
+const signCalls: FormData[] = [];
+async function fakeFetch(url: string, init: RequestInit): Promise<Response> {
+  if (url === "https://esign.test/api/sign/pdf") {
+    const fd = init.body as FormData;
+    signCalls.push(fd);
+    const auth = new Headers(init.headers).get("authorization");
+    if (auth !== `Basic ${Buffer.from("fip:rahasia-api").toString("base64")}`) return new Response("{}", { status: 401 });
+    if (fd.get("passphrase") !== "benar") return Response.json({ error: "Passphrase anda salah", status_code: 2031 }, { status: 400 });
+    const pdf = Buffer.from(await (fd.get("file") as Blob).arrayBuffer());
+    return new Response(Buffer.concat([pdf, Buffer.from("\n%BSrE-signed\n")]), { headers: { "content-type": "application/pdf", id_dokumen: "DOC-1" } });
+  }
+  if (url === "https://api.fonnte.com/send") {
+    const b = new URLSearchParams(init.body as URLSearchParams);
+    was.push({ target: b.get("target")!, message: b.get("message")! });
+    return Response.json({ status: true });
+  }
+  return new Response("not found", { status: 404 });
+}
 
 let server: Server;
 let base = "";
@@ -16,7 +39,14 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "ujian-"));
   db = openDb(":memory:");
   seedDemo(db);
-  server = createServer(createApp({ db, uploadDir: join(dir, "up"), secret: "uji", demo: true, secureCookie: false }));
+  for (const [k, v] of [
+    ["tte.mode", "bsre"], ["tte.url", "https://esign.test"], ["tte.username", "fip"], ["tte.password", "rahasia-api"],
+    ["notif.email", "aktif"], ["notif.wa", "aktif"], ["wa.provider", "fonnte"], ["wa.token", "tok"], ["app.url", "https://ujian.test"],
+  ]) setSetting(db, k!, v!);
+  server = createServer(createApp({
+    db, uploadDir: join(dir, "up"), secret: "uji", demo: true, secureCookie: false,
+    deps: { fetch: fakeFetch, sendMail: async (_db, m) => void mails.push(m) },
+  }));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const a = server.address();
   base = `http://127.0.0.1:${typeof a === "object" && a ? a.port : 0}`;
@@ -194,13 +224,28 @@ describe("alur SOP end-to-end lewat HTTP (7 pelaksana)", () => {
     expect((await mhs.page(`${P}/dokumen/undangan`)).res.status).toBe(403);
     await admin.post(`${P}/aksi`, { aksi: "ajukan_ttd" });
 
-    // 6b: dekan TTD & cap
+    // 6b: TTE BSrE undangan & SK sekaligus
     await dekan.page(P);
-    await dekan.post(`${P}/aksi`, { aksi: "ttd_undangan" });
+    expect((await dekan.post(`${P}/aksi`, { aksi: "ttd_undangan" })).flash).toMatch(/formulir TTE/);
+    const draft = await dekan.req(`${P}/pdf/sk`);
+    expect(draft.headers.get("content-type")).toBe("application/pdf");
+    expect(Buffer.from(await draft.arrayBuffer()).subarray(0, 5).toString()).toBe("%PDF-");
+    expect((await dekan.post(`${P}/tte`, { passphrase: "salah" })).flash).toMatch(/Passphrase anda salah/);
+    expect(status(id)).toBe("MENUNGGU_TTD_DEKAN");
+    await dekan.post(`${P}/tte`, { passphrase: "benar" });
     expect(status(id)).toBe("SIAP_DISTRIBUSI");
+    const last = signCalls.at(-1)!;
+    expect(last.get("nik")).toBe("3404000000000001");
+    expect(last.get("tampilan")).toBe("visible");
+    expect(Number(last.get("width"))).toBeGreaterThan(Number(last.get("xAxis")));
+    expect(signCalls.filter((f) => f.get("passphrase") === "benar")).toHaveLength(2);
     const und = (await admin.page(`${P}/dokumen/undangan`)).body;
     expect(und).toContain("Ditandatangani secara elektronik");
     expect(und).not.toContain('class="draft"');
+    const signed = await admin.req(`${P}/tte/sk`);
+    expect((await signed.text())).toContain("%BSrE-signed");
+    // Mahasiswa belum boleh mengunduh sebelum distribusi
+    expect((await mhs.req(`${P}/tte/sk`)).status).toBe(403);
 
     // 6c: distribusi & konfirmasi penerimaan
     await admin.page(P);
@@ -217,6 +262,33 @@ describe("alur SOP end-to-end lewat HTTP (7 pelaksana)", () => {
     }
     expect(status(id)).toBe("SELESAI");
 
+    // Penilaian: setiap anggota panel mengisi form (8 komponen)
+    const panel = ["promotor", "kopromotor", "penguji1", "penguji2", "penguji3"];
+    for (const [i, e] of panel.entries()) {
+      const c = await as(`${e}@demo.local`);
+      await c.page(P);
+      const n: Record<string, string> = {};
+      for (let k = 0; k < 8; k++) n[`n_${k}`] = String(80 + i);
+      expect((await c.post(`${P}/nilai`, { ...n, n_7: "", kirim: "1" })).flash).toMatch(/err\|Lengkapi/);
+      await c.post(`${P}/nilai`, { ...n, keputusan: "B", saran: `Saran dari ${e}`, kirim: "1" });
+      expect((await c.post(`${P}/nilai`, { ...n, keputusan: "A", kirim: "1" })).flash).toMatch(/terkunci/);
+    }
+    const form = (await admin.page(`${P}/dokumen/form-penilaian?penguji=${uid("penguji3@demo.local")}`)).body;
+    expect(form).toContain("FORMAT PENILAIAN UJIAN PROPOSAL DISERTASI");
+    expect(form).toContain("84,00 (A-)");
+    expect(form).toContain("Saran dari penguji3");
+    const ba = (await admin.page(`${P}/dokumen/berita-acara`)).body;
+    expect(ba).toContain("82.00"); // rata-rata 80..84
+    expect((await mhs.page(P)).body).toContain("Saran dari promotor");
+
+    // Notifikasi email & WhatsApp terkirim lewat antrean
+    while ((await processOutbox(db, { fetch: fakeFetch, sendMail: async (_db, m) => void mails.push(m) })) > 0);
+    expect(mails.some((m) => m.to === "mahasiswa@demo.local" && /Terdistribusi/.test(m.subject))).toBe(true);
+    const waMhs = was.filter((w) => w.target === "6281200000001");
+    expect(waMhs.some((w) => w.message.includes("https://zoom.us/j/123"))).toBe(true);
+    expect(waMhs.some((w) => w.message.includes(`https://ujian.test/pendaftaran/${id}`))).toBe(true);
+    expect(get<{ c: number }>(db, "SELECT COUNT(*) c FROM outbox WHERE status <> 'terkirim'")!.c).toBe(0);
+
     // Riwayat mencatat seluruh tahap
     const steps = new Set((db.prepare("SELECT DISTINCT step FROM events WHERE reg_id = ?").all(id) as { step: string | null }[]).map((r) => r.step));
     for (const s of ["1a", "1b", "1c", "1d", "2", "3", "4a", "4b", "4c", "5", "6a", "6b", "6c"]) expect(steps, s).toContain(s);
@@ -224,13 +296,41 @@ describe("alur SOP end-to-end lewat HTTP (7 pelaksana)", () => {
     expect(get<{ c: number }>(db, "SELECT COUNT(*) c FROM notifications WHERE user_id = ?", uid("mahasiswa@demo.local"))!.c).toBeGreaterThan(5);
   });
 
+  it("pengingat batas waktu dikirim sekali per tahap", async () => {
+    const mhs = await as("mahasiswa2@demo.local");
+    await mhs.page("/pendaftaran/baru");
+    await mhs.post("/pendaftaran/baru", {
+      judul: "Pengembangan Asesmen Autentik Berbasis Proyek di Sekolah Dasar",
+      prodi: "S3 Ilmu Pendidikan",
+      promotor_id: String(uid("penguji1@demo.local")),
+      kopromotor_id: String(uid("penguji2@demo.local")),
+    });
+    const id = get<{ id: number }>(db, "SELECT id FROM registrations WHERE mahasiswa_id = ?", uid("mahasiswa2@demo.local"))!.id;
+    await mhs.page(`/pendaftaran/${id}`);
+    await mhs.upload(`/pendaftaran/${id}/unggah`, "proposal", "p.pdf");
+    await mhs.post(`/pendaftaran/${id}/aksi`, { aksi: "ajukan_pengesahan" });
+    const later = new Date(Date.now() + 14 * 86400_000);
+    expect(sendReminders(db, later)).toBe(1);
+    expect(sendReminders(db, later)).toBe(0);
+    const n = get<{ pesan: string }>(db, "SELECT pesan FROM notifications WHERE user_id = ? ORDER BY id DESC", uid("penguji1@demo.local"))!;
+    expect(n.pesan).toMatch(/melewati batas waktu 3 hari kerja/);
+  });
+
   it("halaman utama setiap peran dapat dibuka", async () => {
     for (const e of ["mahasiswa", "promotor", "koorprodi.mp", "dekan", "admin", "keuangan"]) {
       const c = await as(`${e}@demo.local`);
-      for (const p of ["/", "/pendaftaran", "/notifikasi", "/sop"]) expect((await c.page(p)).res.status, `${e} ${p}`).toBe(200);
+      for (const p of ["/", "/pendaftaran", "/notifikasi", "/sop", "/profil"]) expect((await c.page(p)).res.status, `${e} ${p}`).toBe(200);
     }
     const admin = await as("admin@demo.local");
     expect((await admin.page("/pengaturan")).res.status).toBe(200);
+    expect((await admin.page("/pengaturan/log")).res.status).toBe(200);
+    await admin.page("/pengaturan");
+    await admin.post("/pengaturan/sla", { sla_1b: "5", libur: "2027-01-01" });
+    expect(get<{ value: string }>(db, "SELECT value FROM settings WHERE key = 'sla_hari.1b'")!.value).toBe("5");
+    // Rahasia tidak pernah ditampilkan kembali
+    expect((await admin.page("/pengaturan")).body).not.toContain("rahasia-api");
+    const sha = get<{ sha256: string }>(db, "SELECT sha256 FROM signed_docs LIMIT 1")!.sha256;
+    expect((await new Client().page(`/verifikasi/${sha}`)).body).toContain("TTE BSrE");
     const mhs = await as("mahasiswa@demo.local");
     expect((await mhs.page("/pengaturan")).res.status).toBe(403);
   });
