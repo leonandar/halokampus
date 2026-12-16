@@ -1,0 +1,14 @@
+{
+  "name": "@hk/ujian-proposal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Layanan Pendaftaran Ujian Proposal Disertasi FIP UNY — implementasi SOP (tahap 1a–6c, 7 pelaksana)",
+  "scripts": {
+    "dev": "tsx watch --disable-warning=ExperimentalWarning src/server.ts",
+    "start": "tsx --disable-warning=ExperimentalWarning src/server.ts",
+    "seed": "tsx --disable-warning=ExperimentalWarning src/seed-cli.ts",
+    "create-admin": "tsx --disable-warning=ExperimentalWarning src/create-admin.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

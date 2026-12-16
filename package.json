@@ -14,6 +14,7 @@
     "dev:worker": "pnpm --filter @hk/api worker",
     "dev:mock-pmb": "pnpm --filter @hk/mock-pmb dev",
     "dev:web": "pnpm --filter @hk/web dev",
+    "dev:ujian": "pnpm --filter @hk/ujian-proposal dev",
     "build:widget": "pnpm --filter @hk/widget build",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
