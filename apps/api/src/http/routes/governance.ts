@@ -1,9 +1,9 @@
-import { hash } from "@node-rs/argon2";
 import type { FastifyInstance } from "fastify";
-import { CHANNELS, OVERRIDE_CAUSES, ROLES, type ChannelCode, type OverrideCause, type OverrideType, type Role } from "@hk/shared";
+import { CHANNELS, OVERRIDE_CAUSES, type ChannelCode, type OverrideCause, type OverrideType, type Role } from "@hk/shared";
 import type { Ctx } from "../../context.js";
 import { HttpError } from "../auth.js";
 import { appendAudit } from "../../services/ledger.js";
+import * as userSvc from "../../services/users.js";
 import { actionView } from "../../services/pipeline.js";
 import { overrideAiAction, setAiPause } from "../../services/supervision.js";
 import { createKbDocument, publishKbDocument, testKbDocument } from "../../services/kb.js";
@@ -80,19 +80,15 @@ export function registerGovernanceRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   // ------------------------------------------------------------ admin (no conversation access)
-  app.get("/api/admin/users", { config: { auth: "staff", permission: "users.manage" } }, async () => ({
-    items: await ctx.db.user.findMany({ orderBy: { email: "asc" }, select: { id: true, email: true, name: true, roleCode: true, active: true, totpEnabled: true, presence: true, isDummy: true } }),
-  }));
-  app.post<{ Body: { email?: string; name?: string; role?: string; password?: string } }>("/api/admin/users", { config: { auth: "staff", permission: "users.manage" } }, async (req) => {
-    const b = req.body ?? {};
-    const email = String(b.email ?? "").trim().toLowerCase();
-    if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw new HttpError(400, "invalid_email", "Email tidak valid");
-    if (!(ROLES as readonly string[]).includes(String(b.role))) throw new HttpError(400, "invalid_role", "Peran tidak dikenal");
-    if (String(b.password ?? "").length < 10) throw new HttpError(400, "weak_password", "Kata sandi minimal 10 karakter");
-    const user = await ctx.db.user.create({ data: { email, name: String(b.name ?? email), roleCode: b.role as Role, passwordHash: await hash(String(b.password)) } });
-    await appendAudit(ctx.db, { at: ctx.clock.now(), actorType: "user", actorId: req.staff!.id, actorRole: "admin", action: "user.create", resourceType: "user", resourceId: user.id, detail: { role: b.role } });
-    return { id: user.id };
-  });
+  const U = { config: { auth: "staff", permission: "users.manage" } } as const;
+  const actor = (req: { staff?: { id: string; role: Role } }) => ({ id: req.staff!.id, role: req.staff!.role });
+  app.get("/api/admin/users", U, async () => ({ items: await userSvc.listUsers(ctx), minPassword: userSvc.MIN_PASSWORD }));
+  app.post<{ Body: { email?: string; name?: string; role?: string; password?: string } }>("/api/admin/users", U, async (req) => userSvc.createUser(ctx, actor(req), req.body ?? {}));
+  app.post<{ Params: { id: string }; Body: { name?: string; role?: string } }>("/api/admin/users/:id", U, async (req) => userSvc.updateUser(ctx, actor(req), req.params.id, req.body ?? {}));
+  app.post<{ Params: { id: string }; Body: { password?: string } }>("/api/admin/users/:id/password", U, async (req) => userSvc.resetUserPassword(ctx, actor(req), req.params.id, req.body?.password));
+  app.post<{ Params: { id: string } }>("/api/admin/users/:id/unlock", U, async (req) => userSvc.unlockUser(ctx, actor(req), req.params.id));
+  app.post<{ Params: { id: string } }>("/api/admin/users/:id/reset-2fa", U, async (req) => userSvc.resetUserTwoFactor(ctx, actor(req), req.params.id));
+  app.post<{ Params: { id: string } }>("/api/admin/users/:id/sessions/revoke", U, async (req) => userSvc.revokeUserSessions(ctx, actor(req), req.params.id));
   // Channel integrations (FR-42): on/off per channel; credentials stay in the server environment.
   app.get("/api/admin/channels", { config: { auth: "staff", permission: "channels.manage" } }, async () => {
     const env = ctx.env;
@@ -119,10 +115,5 @@ export function registerGovernanceRoutes(app: FastifyInstance, ctx: Ctx) {
     return { ok: true };
   });
 
-  app.post<{ Params: { id: string }; Body: { active?: boolean } }>("/api/admin/users/:id/active", { config: { auth: "staff", permission: "users.manage" } }, async (req) => {
-    await ctx.db.user.update({ where: { id: req.params.id }, data: { active: Boolean(req.body?.active) } });
-    if (!req.body?.active) await ctx.db.staffSession.deleteMany({ where: { userId: req.params.id } });
-    await appendAudit(ctx.db, { at: ctx.clock.now(), actorType: "user", actorId: req.staff!.id, actorRole: "admin", action: req.body?.active ? "user.activate" : "user.deactivate", resourceType: "user", resourceId: req.params.id });
-    return { ok: true };
-  });
+  app.post<{ Params: { id: string }; Body: { active?: boolean } }>("/api/admin/users/:id/active", U, async (req) => userSvc.setUserActive(ctx, actor(req), req.params.id, Boolean(req.body?.active)));
 }

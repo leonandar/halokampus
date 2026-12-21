@@ -32,5 +32,5 @@ export function useStaff(allowed: StaffUser["role"][]) {
 }
 
 export function homeFor(role: string): string {
-  return { cp: "/cp", staff: "/staf", leader: "/dasbor", finance: "/keuangan", admin: "/admin" }[role] ?? "/";
+  return { cp: "/cp", staff: "/staf", leader: "/dasbor", finance: "/keuangan", admin: "/admin/pengguna" }[role] ?? "/";
 }

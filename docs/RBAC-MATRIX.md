@@ -1,6 +1,6 @@
 # Matriks RBAC teramati — haloK@MPUS
 
-Dibuat otomatis oleh `apps/api/test/security.test.ts` (53 rute × 5 peran = 265 permintaan). "diizinkan (4xx)" berarti lolos pemeriksaan izin lalu ditolak validasi/data (mis. ID uji tidak ada). Setiap "403 ditolak" juga tercatat sebagai `authz_denied` di jejak audit.
+Dibuat otomatis oleh `apps/api/test/security.test.ts` (58 rute × 5 peran = 290 permintaan). "diizinkan (4xx)" berarti lolos pemeriksaan izin lalu ditolak validasi/data (mis. ID uji tidak ada). Setiap "403 ditolak" juga tercatat sebagai `authz_denied` di jejak audit.
 
 | Rute | Izin | cp | staff | leader | finance | admin |
 |---|---|---|---|---|---|---|
@@ -31,6 +31,11 @@ Dibuat otomatis oleh `apps/api/test/security.test.ts` (53 rute × 5 peran = 265 
 | `POST /api/params/proposals/:id/approve` | params.approve | 403 ditolak | diizinkan (404) | diizinkan (404) | 403 ditolak | 403 ditolak |
 | `GET /api/admin/users` | users.manage | 403 ditolak | 403 ditolak | 403 ditolak | 403 ditolak | diizinkan (200) |
 | `POST /api/admin/users` | users.manage | 403 ditolak | 403 ditolak | 403 ditolak | 403 ditolak | diizinkan (400) |
+| `POST /api/admin/users/:id` | users.manage | 403 ditolak | 403 ditolak | 403 ditolak | 403 ditolak | diizinkan (404) |
+| `POST /api/admin/users/:id/password` | users.manage | 403 ditolak | 403 ditolak | 403 ditolak | 403 ditolak | diizinkan (404) |
+| `POST /api/admin/users/:id/unlock` | users.manage | 403 ditolak | 403 ditolak | 403 ditolak | 403 ditolak | diizinkan (404) |
+| `POST /api/admin/users/:id/reset-2fa` | users.manage | 403 ditolak | 403 ditolak | 403 ditolak | 403 ditolak | diizinkan (404) |
+| `POST /api/admin/users/:id/sessions/revoke` | users.manage | 403 ditolak | 403 ditolak | 403 ditolak | 403 ditolak | diizinkan (404) |
 | `GET /api/admin/channels` | channels.manage | 403 ditolak | 403 ditolak | 403 ditolak | 403 ditolak | diizinkan (200) |
 | `POST /api/admin/channels/:code` | channels.manage | 403 ditolak | 403 ditolak | 403 ditolak | 403 ditolak | diizinkan (404) |
 | `POST /api/admin/users/:id/active` | users.manage | 403 ditolak | 403 ditolak | 403 ditolak | 403 ditolak | diizinkan (404) |

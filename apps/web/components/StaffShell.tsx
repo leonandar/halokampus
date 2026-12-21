@@ -9,7 +9,7 @@ const NAV: Record<string, Array<[string, string]>> = {
   staff: [["/staf", "Konsol Tingkat 3"], ["/telepon", "Catat panggilan"], ["/dasbor", "Dasbor KPI"], ["/parameter", "Parameter"], ["/survei-petugas", "Survei"]],
   leader: [["/dasbor", "Dasbor KPI"], ["/orkestrasi", "Siklus orkestrasi"], ["/parameter", "Parameter kebijakan"], ["/survei-petugas", "Survei"]],
   finance: [["/keuangan", "Tiket pembayaran"], ["/survei-petugas", "Survei"]],
-  admin: [["/admin", "Pengguna & kanal"], ["/survei-petugas", "Survei"]],
+  admin: [["/admin/pengguna", "Manajemen pengguna"], ["/admin", "Integrasi kanal"], ["/survei-petugas", "Survei"]],
 };
 
 export function StaffShell({ user, title, children, banner }: { user: StaffUser | null; title: string; children: React.ReactNode; banner?: React.ReactNode }) {

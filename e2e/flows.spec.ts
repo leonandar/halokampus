@@ -214,7 +214,18 @@ test("Fase 2 · FR-51/55: phone log, unified inbox with channel filter, admin ch
   const actx = await browser.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 2 });
   const admin = await actx.newPage();
   await login(admin, "admin@dummy.halokampus.local");
-  await expect(admin.getByText("Integrasi kanal")).toBeVisible();
+  // FR-42: Admin TI lands on user management.
+  await expect(admin.getByRole("heading", { name: "Manajemen pengguna" })).toBeVisible();
+  await admin.getByLabel("Cari nama atau email").fill("cp2@");
+  await admin.getByRole("button", { name: /Kelola/ }).first().click();
+  await expect(admin.getByRole("heading", { name: "Data & peran" })).toBeVisible();
+  await expect(admin.getByRole("button", { name: "Nonaktifkan akun" })).toBeVisible();
+  await admin.getByRole("button", { name: "Buat acak" }).click();
+  await expect(admin.getByLabel(/Kata sandi baru/)).toHaveValue(/^[A-Za-z0-9]{14}$/);
+  await admin.getByLabel("Cari nama atau email").fill("");
+  await shot(admin, "27-manajemen-pengguna");
+  await admin.goto("/admin");
+  await expect(admin.getByRole("heading", { name: "Integrasi kanal" })).toBeVisible();
   await expect(admin.getByRole("cell", { name: "Telegram" })).toBeVisible();
   await shot(admin, "20-admin-kanal");
   await actx.close();

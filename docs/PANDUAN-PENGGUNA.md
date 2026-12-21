@@ -103,12 +103,28 @@ lain. Data pribadi tampil tersamar.
 
 ---
 
-## 6. Admin TI (`/admin`)
+## 6. Admin TI (`/admin/pengguna`, `/admin`)
 
-- **Pengguna:** tambah pengguna dan peran, nonaktifkan akun (sesi langsung berakhir).
-- **Integrasi kanal:** aktif/nonaktifkan kanal; lihat mode (simulator/live), kelengkapan kredensial, dan apakah
-  webhook sudah diamankan (gambar 20). Kredensial disimpan di lingkungan server (`.env`), bukan di basis data.
-- Admin TI **tidak dapat** membaca isi percakapan atau data pribadi calon mahasiswa.
+**Manajemen pengguna** (`/admin/pengguna`, halaman awal Admin TI; gambar 27):
+
+- **Daftar & pencarian:** cari nama/email, saring peran, dan saring status (*Semua / Aktif / Terkunci / Nonaktif*).
+  Kolom *Sesi* dan *Tiket berjalan* menunjukkan apakah pengguna sedang login atau menangani tiket.
+- **Tambah pengguna:** email, nama, peran, dan kata sandi awal (min. 10 karakter; tombol *Buat acak* membuat
+  kata sandi 14 karakter). Serahkan kata sandi secara langsung, bukan lewat chat.
+- **Kelola** pada baris pengguna membuka panel:
+  - *Data & peran* — ubah nama atau peran. Mengubah peran **mengakhiri sesi** pengguna dan **mengembalikan tiket**
+    yang sedang ditanganinya ke antrean.
+  - *Reset kata sandi* — kata sandi baru juga membuka kunci akun dan mengakhiri sesi pengguna.
+  - *Keamanan akun* — *Buka kunci* (setelah 5 kali salah kata sandi), *Reset 2FA*, *Akhiri semua sesi*.
+  - *Status akun* — *Nonaktifkan* (sesi diakhiri, tiket berjalan dikembalikan ke antrean) atau *Aktifkan kembali*.
+- Pengguna **tidak dihapus** agar jejak audit tetap utuh; nonaktifkan akun yang tidak dipakai.
+- Pengaman: Admin tidak dapat mengubah peran, menonaktifkan, atau mengakhiri sesi akunnya sendiri, dan Admin TI
+  aktif terakhir tidak dapat dinonaktifkan. Setiap tindakan tercatat di jejak audit (tanpa kata sandi).
+
+**Integrasi kanal** (`/admin`): aktif/nonaktifkan kanal; lihat mode (simulator/live), kelengkapan kredensial, dan
+apakah webhook sudah diamankan (gambar 20). Kredensial disimpan di lingkungan server (`.env`), bukan di basis data.
+
+Admin TI **tidak dapat** membaca isi percakapan atau data pribadi calon mahasiswa.
 
 ---
 
