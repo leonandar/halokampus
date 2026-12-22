@@ -13,6 +13,7 @@
     "dev:api": "pnpm --filter @hk/api dev",
     "dev:worker": "pnpm --filter @hk/api worker",
     "dev:mock-pmb": "pnpm --filter @hk/mock-pmb dev",
+    "dev:hrd": "pnpm --filter @hk/hrd dev",
     "dev:web": "pnpm --filter @hk/web dev",
     "build:widget": "pnpm --filter @hk/widget build",
     "typecheck": "pnpm -r typecheck",

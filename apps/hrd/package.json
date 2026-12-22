@@ -1,0 +1,22 @@
+{
+  "name": "@hk/hrd",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sistem HRD Fakultas Ilmu Pendidikan — skor kompetensi, penilaian sejawat, leaderboard bulanan",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "create-admin": "tsx src/scripts/create-admin.ts",
+    "seed:demo": "tsx src/scripts/seed-demo.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.1.5",
+    "@fastify/rate-limit": "10.3.0",
+    "@node-rs/argon2": "2.2.2",
+    "fastify": "5.12.8",
+    "tsx": "4.23.15",
+    "zod": "3.25.76"
+  }
+}

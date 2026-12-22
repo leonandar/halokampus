@@ -1,0 +1,83 @@
+# Sistem HRD Fakultas Ilmu Pendidikan
+
+Skor kompetensi pegawai, syarat minimal per sub unit, penilaian sejawat, dan leaderboard bulanan. Aplikasi ini berada di
+`apps/hrd` dan terpisah dari haloK@MPUS: basis data (satu berkas SQLite), akun, dan prosesnya sendiri.
+
+## Mencoba dengan data demo
+
+```bash
+pnpm install
+```
+
+```bash
+HRD_DEMO_PASSWORD='ganti-sandi-demo' pnpm --filter @hk/hrd seed:demo
+```
+
+```bash
+pnpm dev:hrd
+```
+
+Buka <http://localhost:4200>. Akun demo: `admin`, `pimpinan`, `demo01` (kepala sub unit), `demo02` (pegawai). Data tersimpan di
+`apps/hrd/data/`; hapus folder itu untuk memulai dari kosong.
+
+## Pemakaian sungguhan
+
+```bash
+docker compose --profile hrd up -d --build hrd
+```
+
+```bash
+docker compose exec hrd pnpm --filter @hk/hrd create-admin -- NIP_ANDA "Nama Admin" 'KataSandiKuat'
+```
+
+Port 4200 hanya terbuka di server itu sendiri. Tambahkan domain HRD ke `docker/Caddyfile`, lalu mulai ulang Caddy
+(cookie masuk hanya dikirim lewat HTTPS):
+
+```
+hrd.domain-anda.ac.id {
+	reverse_proxy hrd:4200
+}
+```
+
+Cadangkan volume `hrd_data` secara rutin; hentikan layanan `hrd` saat menyalin supaya berkasnya konsisten.
+
+## Urutan kerja
+
+1. **Sub unit**: buat sub unit dan lokasinya, isi syarat minimal tujuh kompetensi.
+2. **Pegawai**: tambahkan pegawai, kategori, sub unit, dan pendidikan. Kata sandi awal muncul sekali. Lalu tetapkan kepala tiap sub unit.
+3. **Profil pegawai**: catat pelatihan beserta jam pelajarannya (JP).
+4. **Periode**: buka bulan penilaian. Penilai sejawat dibagi otomatis.
+5. Pegawai, kepala sub unit, dan pimpinan mengisi menu **Penilaian**.
+6. **Keterlambatan**: isi tabel atau tempel rekap mesin presensi.
+7. **Periode → Tutup dan terbitkan**: hasil dibekukan, pegawai melihat skor dan leaderboard.
+
+## Cara menghitung skor (0–100)
+
+Semua angka di bawah adalah **nilai awal usulan**, bukan ketentuan resmi fakultas. Ubah di menu Pengaturan.
+
+| Kompetensi | Bobot | Sumber |
+|---|---|---|
+| Pendidikan formal | 10 | SD 30, SMP 45, SMA/SMK 60, D1 65, D2 70, D3 75, D4/S1 85, S2 95, S3 100 |
+| Pendidikan nonformal | 10 | total JP 36 bulan terakhir ÷ 60 × 100, maksimal 100 |
+| Komunikasi / Teknis / IT / Kerja sama | 15 / 25 / 10 / 15 | 60% nilai atasan + 40% rata-rata sejawat; skala 1–5 dikali 20 |
+| Ketepatan waktu | 15 | 100 − 5 per kejadian terlambat − 1 per 10 menit |
+
+- Total = rata-rata tertimbang. Data yang belum ada tidak dianggap nol, tetapi pegawainya belum masuk leaderboard.
+- Nilai sejawat dihitung bila ada minimal 2 penilai. Bila hanya salah satu sumber (atasan atau sejawat) tersedia, sumber itu dipakai penuh.
+- Skor sama mendapat peringkat sama. Periode tertutup tidak berubah meski bobot atau syarat diubah.
+
+## Penilaian sejawat
+
+- Tiap pegawai dinilai 3 rekan, diutamakan satu sub unit, lalu satu kategori, lalu pegawai lain. Beban penilai diratakan.
+- Kepala sub unit menilai anggotanya sebagai atasan. Kepala, dan pegawai di unit tanpa kepala, dinilai oleh pimpinan.
+- Aplikasi tidak menampilkan siapa memberi nilai berapa. Admin hanya melihat jumlah yang sudah diisi. Identitas penilai tetap
+  tersimpan di basis data, jadi batasi akses ke server dan cadangannya.
+
+## Hak akses
+
+| | Admin HRD | Pimpinan | Kepala sub unit | Pegawai |
+|---|---|---|---|---|
+| Mengelola data, periode, pengaturan | ✓ | – | – | – |
+| Rekap dan profil | semua | semua | unitnya | dirinya |
+| Leaderboard | penuh, dengan saringan | penuh, dengan saringan | 10 besar + posisinya | 10 besar + posisinya |
+| Hasil sebelum periode ditutup | ✓ | ✓ | anggota unitnya | – |

@@ -86,7 +86,22 @@ services:
     volumes: ["./docker/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data"]
     depends_on: [web, api]
     restart: unless-stopped
+  # Sistem HRD Fakultas Ilmu Pendidikan: aplikasi terpisah, lihat docs/HRD.md. `docker compose --profile hrd up -d --build hrd`
+  hrd:
+    profiles: [hrd]
+    build: { context: ., dockerfile: docker/node.Dockerfile }
+    command: ["pnpm", "--filter", "@hk/hrd", "start"]
+    environment:
+      NODE_ENV: production
+      HRD_HOST: 0.0.0.0
+      HRD_DB_PATH: /data/hrd.sqlite
+      HRD_TRUST_PROXY: "true"
+      HRD_COOKIE_SECURE: ${HRD_COOKIE_SECURE:-true}
+    volumes: [hrd_data:/data]
+    ports: ["127.0.0.1:4200:4200"]
+    restart: unless-stopped
 volumes:
+  hrd_data:
   caddy_data:
   pgdata:
   ollama:

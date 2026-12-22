@@ -17,6 +17,7 @@ ia berada di atas sistem PMB dan, selama penelitian, memakai mock API berdata `D
 | [`docs/VERIFIKASI-NFR.md`](docs/VERIFIKASI-NFR.md) | Hasil uji beban, benchmark KPI, keamanan |
 | [`docs/RBAC-MATRIX.md`](docs/RBAC-MATRIX.md) | Matriks hak akses teramati (rute × peran) |
 | [`docs/RENCANA.md`](docs/RENCANA.md) | Rencana & status fase |
+| [`docs/HRD.md`](docs/HRD.md) | Sistem HRD Fakultas Ilmu Pendidikan (aplikasi terpisah di `apps/hrd`) |
 | [`docs/screenshots/`](docs/screenshots) | Tangkapan layar (dibuat otomatis oleh uji E2E) |
 
 Status: **Fase 4 (pengerasan & dokumentasi)** selesai — seluruh fase rencana awal. Panduan pengguna per peran dan instalasi server lengkap disusun pada Fase 4.
@@ -224,6 +225,7 @@ apps/api        Fastify REST + Socket.IO, pipeline AI, SLA, RBAC, adaptor kanal 
 apps/web        Next.js: konsol CP/Staf/Keuangan/Admin, parameter, hak data pribadi, simulator
 apps/widget     Widget percakapan (Preact, Shadow DOM, satu tag <script>)
 apps/mock-pmb   Mock API sistem PMB (DUMMY)
+apps/hrd        Sistem HRD Fakultas Ilmu Pendidikan (aplikasi terpisah, docs/HRD.md)
 packages/domain Logika murni: kalender hari kerja, SLA, ambang, perutean, penyamaran
 packages/ai     Penyedia LLM/embedding, penyamar PII, pengklasifikasi niat, agen, penjaga kebijakan
 packages/db     Skema Prisma & migrasi (pgvector, trigger append-only)

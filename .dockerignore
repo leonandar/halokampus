@@ -4,3 +4,4 @@ node_modules
 .env
 test-results
 docs/screenshots
+apps/hrd/data/

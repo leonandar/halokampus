@@ -133,6 +133,27 @@ importers:
         specifier: 7.3.2
         version: 7.3.2
 
+  apps/hrd:
+    dependencies:
+      '@fastify/cookie':
+        specifier: 11.1.5
+        version: 11.1.5
+      '@fastify/rate-limit':
+        specifier: 10.3.0
+        version: 10.3.0
+      '@node-rs/argon2':
+        specifier: 2.2.2
+        version: 2.2.2
+      fastify:
+        specifier: 5.12.8
+        version: 5.12.8
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+      zod:
+        specifier: 3.25.76
+        version: 3.25.76
+
   apps/mock-pmb:
     dependencies:
       fastify:
