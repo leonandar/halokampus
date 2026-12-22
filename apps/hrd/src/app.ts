@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import Fastify from "fastify";
@@ -61,6 +62,8 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
   for (const [url, file, type] of [["/", "index.html", "text/html"], ["/app.js", "app.js", "text/javascript"], ["/style.css", "style.css", "text/css"]] as const) {
     app.get(url, { config: { publik: true } }, async (_req, reply) => reply.type(`${type}; charset=utf-8`).send(publik(file)));
   }
+  const huruf = readFileSync(createRequire(import.meta.url).resolve("@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2"));
+  app.get("/huruf.woff2", { config: { publik: true } }, async (_req, reply) => reply.type("font/woff2").send(huruf));
   app.get("/healthz", { config: { publik: true } }, async () => ({ ok: true }));
 
   // ------------------------------------------------------------ kewenangan
@@ -300,6 +303,38 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
       periode: p, bulanPembanding: sebelum?.bulan ?? null, jumlah: semua.length, belumLengkap: penuh ? seluruh - semua.length : null,
       // Pegawai melihat papan atas dan posisinya sendiri; peringkat bawah tidak diumumkan.
       baris: penuh ? semua : semua.filter((r) => r.rank <= top), saya: semua.find((r) => r.pegawaiId === req.saya.id) ?? null,
+    };
+  });
+  /** Ringkasan beranda pimpinan: hasil final terakhir, tren, dan kelengkapan bulan berjalan. */
+  app.get("/api/dasbor", { config: { peran: ["admin", "pimpinan"] } }, async () => {
+    const rata = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null);
+    const tutup = db.all<Periode>("SELECT * FROM periode WHERE status = 'tutup' ORDER BY bulan DESC LIMIT 6").map((p) => ({ p, h: hasilPeriode(db, p) }));
+    const tren = tutup.map(({ p, h }) => ({ bulan: p.bulan, rata: rata(h.filter((x) => x.lengkap).map((x) => x.total!)) })).filter((t) => t.rata !== null).reverse();
+    const akhir = tutup[0];
+    const lengkap = akhir?.h.filter((x) => x.lengkap) ?? [];
+    const kurang = (h: Hasil) => h.komponen.filter((k) => k.memenuhi === false).map((k) => k.key);
+    const unit = [...new Set(lengkap.map((h) => h.subUnit))].map((nama) => {
+      const x = lengkap.filter((h) => h.subUnit === nama);
+      return { nama: nama ?? "Tanpa sub unit", jumlah: x.length, rata: rata(x.map((h) => h.total!)), memenuhi: x.filter((h) => !kurang(h).length).length };
+    }).sort((a, b) => b.rata! - a.rata!);
+    const buka = db.get<Periode>("SELECT * FROM periode WHERE status = 'buka' ORDER BY bulan DESC LIMIT 1");
+    const hitung = (sql: string) => db.get<{ n: number }>(sql, buka!.id)!.n;
+    const dinilai = "SELECT id FROM pegawai WHERE aktif = 1 AND dinilai = 1";
+    const pegawai = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM (${dinilai})`)!.n;
+    return {
+      tren,
+      final: akhir ? {
+        periode: akhir.p, lengkap: lengkap.length, jumlah: akhir.h.length, memenuhi: lengkap.filter((h) => !kurang(h).length).length,
+        kompetensi: KEYS.map((key) => ({ key, memenuhi: lengkap.filter((h) => h.komponen.find((k) => k.key === key)!.memenuhi).length })),
+        unit, teratas: peringkat(lengkap.map((h) => ({ pegawaiId: h.pegawaiId, nama: h.nama, subUnit: h.subUnit, total: h.total! }))).slice(0, 5),
+        perhatian: lengkap.map((h) => ({ pegawaiId: h.pegawaiId, nama: h.nama, subUnit: h.subUnit, total: h.total!, kurang: kurang(h) })).filter((h) => h.kurang.length).sort((a, b) => b.kurang.length - a.kurang.length || a.total - b.total).slice(0, 5),
+      } : null,
+      berjalan: buka ? {
+        periode: buka,
+        atasan: { selesai: hitung(`SELECT COUNT(DISTINCT target_id) AS n FROM penilaian WHERE periode_id = ? AND jenis = 'atasan' AND target_id IN (${dinilai})`), jumlah: pegawai },
+        sejawat: { selesai: hitung("SELECT COUNT(*) AS n FROM penilaian WHERE periode_id = ? AND jenis = 'sejawat' AND selesai = 1"), jumlah: hitung("SELECT COUNT(*) AS n FROM penilaian WHERE periode_id = ? AND jenis = 'sejawat'") },
+        keterlambatan: { selesai: hitung(`SELECT COUNT(*) AS n FROM kehadiran WHERE periode_id = ? AND pegawai_id IN (${dinilai})`), jumlah: pegawai },
+      } : null,
     };
   });
   app.get("/api/audit", ADMIN, async () => db.all("SELECT a.id, a.waktu, p.nama AS pelaku, a.aksi, a.rincian FROM audit a LEFT JOIN pegawai p ON p.id = a.pelaku_id ORDER BY a.id DESC LIMIT 200"));

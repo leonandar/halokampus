@@ -101,6 +101,14 @@ describe("API HRD", () => {
     expect(lb.jumlah).toBe(5); // "luar" belum punya data keterlambatan
     expect(lb.saya.nama).toBe("P-b");
 
+    const dasbor = (await k.dekan!("GET", "/api/dasbor")).body;
+    expect(dasbor.tren).toHaveLength(1);
+    expect(dasbor.final).toMatchObject({ lengkap: 5, jumlah: 6, memenuhi: 0 }); // semua kurang di pendidikan nonformal
+    expect(dasbor.final.kompetensi.find((x: any) => x.key === "nonformal").memenuhi).toBe(0);
+    expect(dasbor.final.teratas[0].nama).toBe("P-a");
+    expect(dasbor.berjalan).toBeNull();
+    expect((await k.kepala!("GET", "/api/dasbor")).status).toBe(403);
+
     // identitas penilai & rincian sumber tidak pernah sampai ke yang dinilai
     const profil = (await k.a!("GET", `/api/pegawai/${id.a}`)).body.riwayat[0];
     expect(profil.rinci).toBeNull();

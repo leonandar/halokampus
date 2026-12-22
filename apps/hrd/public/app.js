@@ -16,7 +16,11 @@ function h(tag, props, ...anak) {
   if (tag === "select" && props?.value !== undefined && props.value !== null) el.value = props.value;
   return el;
 }
-const JALUR = { cek: "M4 10.5l4 4 8-9", silang: "M5 5l10 10M15 5L5 15", naik: "M10 16V4M5 9l5-5 5 5", turun: "M10 4v12M5 11l5 5 5-5" };
+const JALUR = {
+  beranda: "M3 9l7-6 7 6v8h-5v-5H8v5H3z", penilaian: "M6 4H4v13h12V4h-2M7 2.5h6v3H7zM7 11l2 2 4-4", leaderboard: "M3 17v-6h4.5v6M7.5 17V4h5v13M12.5 17V8H17v9M2 17h16", rekap: "M3 4h14v12H3zM3 8.5h14M8 8.5V16",
+  pegawai: "M8 9.5a3 3 0 100-6 3 3 0 000 6zM2.5 17c0-3 2.5-5 5.5-5s5.5 2 5.5 5M13 3.800a3 3 0 010 5.400M15 12.5c1.600.8 2.5 2.400 2.5 4.5", subunit: "M4 17V3h8v14M12 8h4v9M2 17h16M7 6.5h2M7 10h2M7 13.5h2",
+  keterlambatan: "M10 17.5a7.5 7.5 0 100-15 7.5 7.5 0 000 15zM10 6v4.5l3 1.800", periode: "M3 5h14v12H3zM3 9h14M7 2.5V6M13 2.5V6", pengaturan: "M3 6h7M14 6h3M12 4v4M3 14h3M10 14h7M8 12v4", menu: "M3 5h14M3 10h14M3 15h14", kunci: "M5 9h10v8H5zM7 9V6.5a3 3 0 016 0V9", keluar: "M8 3H4v14h4M8 10h9M13.5 6.5L17 10l-3.5 3.5",
+  cek: "M4 10.5l4 4 8-9", silang: "M5 5l10 10M15 5L5 15", naik: "M10 16V4M5 9l5-5 5 5", turun: "M10 4v12M5 11l5 5 5-5" };
 function ikon(nama) {
   const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
   svg.setAttribute("viewBox", "0 0 20 20"); svg.setAttribute("class", "ikon"); svg.setAttribute("aria-hidden", "true"); p.setAttribute("d", JALUR[nama]);
@@ -86,8 +90,22 @@ function kompetensi(r) {
     h("span", { class: "n" }, angka(k.skor)),
     k.memenuhi === null ? lencana("Belum ada") : k.minimum === 0 ? lencana("Tanpa syarat") : k.memenuhi ? lencana("Memenuhi", "ok", "cek") : lencana(`Min. ${k.minimum}`, "bad", "silang")));
 }
+/** Grafik garis satu seri. Titik dapat diarahkan atau difokus untuk membaca nilainya. */
+function grafik(titik, label) {
+  const nilai = titik.map((t) => t.nilai), bawah = Math.max(0, Math.floor((Math.min(...nilai) - 4) / 10) * 10), atas = Math.min(100, Math.ceil((Math.max(...nilai) + 4) / 10) * 10);
+  const x = (i) => (titik.length === 1 ? 50 : (i / (titik.length - 1)) * 100), y = (v) => 100 - ((v - bawah) / (atas - bawah)) * 100;
+  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), garis = document.createElementNS(NS, "polyline");
+  svg.setAttribute("viewBox", "0 0 100 100"); svg.setAttribute("preserveAspectRatio", "none"); svg.setAttribute("aria-hidden", "true");
+  garis.setAttribute("points", titik.map((t, i) => `${x(i)},${y(t.nilai)}`).join(" ")); svg.append(garis);
+  const singkat = (b) => new Date(`${b}-01T00:00:00`).toLocaleDateString("id-ID", { month: "short" });
+  return h("div", { class: "grafik", role: "group", "aria-label": label }, [atas, (atas + bawah) / 2, bawah].map((v) => h("span", { class: "skalay", gaya: { top: `${y(v)}%` } }, angka(v, 0))), svg,
+    titik.map((t, i) => h("button", { type: "button", class: `titik ${i === titik.length - 1 ? "akhir" : ""} ${titik.length > 1 && i === 0 ? "kiri" : ""} ${titik.length > 1 && i === titik.length - 1 ? "kanan" : ""}`, gaya: { left: `${x(i)}%`, top: `${y(t.nilai)}%` }, "aria-label": `${namaBulan(t.bulan)}: ${angka(t.nilai)}` }, h("span", { class: "tip" }, h("b", {}, angka(t.nilai)), ` ${namaBulan(t.bulan)}`))),
+    titik.map((t, i) => h("span", { class: "skalax", gaya: { left: `${x(i)}%` } }, singkat(t.bulan))));
+}
+const batang = (persen) => h("div", { class: "meter" }, h("i", { gaya: { width: `${persen}%` } }));
 const kekurangan = (r) => r.komponen.filter((k) => k.memenuhi === false);
 
+const KELOLA = ["pegawai", "subunit", "keterlambatan", "periode", "pengaturan"];
 /** Panduan admin pada pemakaian pertama, sampai periode pertama dibuka. */
 async function langkahAwal() {
   const pegawai = (await api("GET", "/api/pegawai")).filter((p) => p.dinilai && p.aktif).length;
@@ -103,21 +121,27 @@ const halaman = {
     const isi = [h("h1", {}, `Selamat datang, ${saya.nama}`)];
     const tugas = (await api("GET", "/api/tugas")).map((p) => ({ ...p, sisa: p.tugas.filter((t) => !t.selesai).length }));
     for (const p of tugas.filter((x) => x.sisa)) isi.push(h("div", { class: "pesan" }, `Ada ${p.sisa} penilaian ${namaBulan(p.periode.bulan)} yang belum Anda isi. `, h("a", { href: "#/penilaian" }, "Isi sekarang")));
-    if (lihatSemua()) {
-      const p = acuan.periode[0];
-      if (!p && admin()) return [...isi, await langkahAwal()];
-      if (!p) return [...isi, kosongPeriode()];
-      const r = await api("GET", `/api/rekap?periode=${p.id}`);
-      const lengkap = r.filter((x) => x.lengkap), memenuhi = lengkap.filter((x) => !kekurangan(x).length);
-      isi.push(h("div", { class: "kartu" }, h("h2", {}, namaBulan(p.bulan), " ", statusPeriode(p)), h("dl", { class: "ringkas" }, [
-        ["Skor lengkap", `${lengkap.length} dari ${r.length} pegawai`], ["Memenuhi semua syarat", lengkap.length ? `${memenuhi.length} dari ${lengkap.length} yang lengkap` : "Belum dapat dihitung"],
-        ["Rata-rata skor", lengkap.length ? angka(lengkap.reduce((a, x) => a + x.total, 0) / lengkap.length) : "Belum dapat dihitung"]].map(([l, v]) => h("div", {}, h("dt", {}, l), h("dd", {}, v)))),
-        lengkap.length < r.length && p.status === "buka" && h("p", { class: "redup" }, "Skor lengkap setelah penilaian dan data keterlambatan masuk. ", admin() && [h("a", { href: "#/periode" }, "Pantau pengisian"), " atau ", h("a", { href: "#/keterlambatan" }, "isi keterlambatan"), "."])));
-      const kurang = acuan.kompetensi.map((k) => [k.label, r.filter((x) => x.komponen.find((c) => c.key === k.key).memenuhi === false).length]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
-      isi.push(h("div", { class: "kartu" }, h("h2", {}, "Kompetensi yang paling banyak belum memenuhi syarat"), tabel(["Kompetensi", "#Jumlah pegawai"], kurang.map(([l, v]) => h("tr", {}, h("td", {}, l), n(v))), "Tidak ada kekurangan pada data yang sudah masuk.")));
-      return isi;
-    }
-    return [...isi, ...(await halaman.profil(saya.id, true))];
+    if (!lihatSemua()) return [...isi, ...(await halaman.profil(saya.id, true))];
+    if (!acuan.periode.length) return [...isi, admin() ? await langkahAwal() : kosongPeriode()];
+    const { tren, final: f, berjalan: j } = await api("GET", "/api/dasbor");
+    const panel = (kelas, judul, ...x) => h("section", { class: `kartu ${kelas}` }, h("h2", {}, judul), x);
+    const orang = (o, kanan) => h("li", {}, h("div", {}, h("a", { href: `#/profil/${o.pegawaiId}` }, o.nama), h("div", { class: "redup" }, o.subUnit ?? "Tanpa sub unit")), kanan);
+    const kini = tren.at(-1), lalu = tren.at(-2), beda = kini && lalu ? Math.round((kini.rata - lalu.rata) * 10) / 10 : null;
+    const progres = (l, { selesai, jumlah }, tautan) => h("div", { class: "progres" }, h("div", {}, admin() ? h("a", { href: tautan }, l) : h("span", {}, l), h("span", { class: "n" }, `${selesai} dari ${jumlah}`)), batang(jumlah ? (selesai / jumlah) * 100 : 0));
+    const beres = j && [j.atasan, j.sejawat, j.keterlambatan].every((x) => x.selesai >= x.jumlah);
+    isi.push(h("div", { class: "dasbor" },
+      panel("d-tren", "Rata-rata skor fakultas", kini ? [h("p", { class: "utama-angka" }, h("span", { class: "besar" }, angka(kini.rata)), h("span", {}, namaBulan(kini.bulan), beda !== null && h("span", { class: "redup" }, beda === 0 ? `, sama dengan ${namaBulan(lalu.bulan)}` : [", ", ikon(beda > 0 ? "naik" : "turun"), `${beda > 0 ? "naik" : "turun"} ${angka(Math.abs(beda))} dari ${namaBulan(lalu.bulan)}`]))),
+        grafik(tren.map((t) => ({ bulan: t.bulan, nilai: t.rata })), "Rata-rata skor per bulan")] : h("p", { class: "redup" }, "Tren muncul setelah periode pertama ditutup dengan data lengkap.")),
+      j ? panel("d-jalan", `Pengisian ${namaBulan(j.periode.bulan)}`, progres("Penilaian atasan", j.atasan, "#/periode"), progres("Penilaian sejawat", j.sejawat, "#/periode"), progres("Data keterlambatan", j.keterlambatan, `#/keterlambatan?periode=${j.periode.id}`),
+          h("p", { class: "redup" }, beres ? "Semua data masuk. Periode siap ditutup dan diterbitkan." : "Leaderboard terbit setelah periode ditutup."), admin() && h("a", { class: `tombol ${beres ? "utama" : ""}`, href: "#/periode" }, "Kelola periode"))
+        : panel("d-jalan", "Tidak ada periode berjalan", h("p", { class: "redup" }, "Buka bulan berikutnya untuk mulai mengumpulkan penilaian."), admin() && h("a", { class: "tombol utama", href: "#/periode" }, "Buka periode")),
+      f && f.lengkap > 0 && [
+        panel("d-syarat", "Pegawai yang memenuhi syarat", h("p", { class: "redup" }, `${f.memenuhi} dari ${f.lengkap} pegawai memenuhi ketujuh syarat pada ${namaBulan(f.periode.bulan)}.`),
+          [...f.kompetensi].sort((a, b) => a.memenuhi - b.memenuhi).map((k) => h("div", { class: "syarat" }, h("span", {}, labelK(k.key).replace(" (keterlambatan)", "")), batang((k.memenuhi / f.lengkap) * 100), h("span", { class: "n" }, `${k.memenuhi}/${f.lengkap}`)))),
+        panel("d-atas", "Peringkat teratas", h("ol", { class: "orang" }, f.teratas.map((o) => orang(o, h("span", { class: "n" }, h("b", {}, angka(o.total, 2)))))), h("a", { href: `#/leaderboard?periode=${f.periode.id}` }, "Buka leaderboard")),
+        panel("d-unit", "Perbandingan sub unit", tabel(["Sub unit", "#Rata-rata", "#Memenuhi syarat"], f.unit.map((u) => h("tr", {}, h("td", {}, u.nama), n(angka(u.rata)), n(`${u.memenuhi} dari ${u.jumlah}`))))),
+        panel("d-perhatian", "Perlu pengembangan", f.perhatian.length ? [h("ul", { class: "orang" }, f.perhatian.map((o) => orang(o, h("span", { class: "redup kanan", title: o.kurang.map(labelK).join(", ") }, `${o.kurang.length} di bawah syarat`)))), h("a", { href: `#/rekap?periode=${f.periode.id}` }, "Buka rekap kompetensi")] : h("p", { class: "redup" }, "Semua pegawai memenuhi syarat sub unitnya."))]));
+    return isi;
   },
 
   async penilaian() {
@@ -196,7 +220,7 @@ const halaman = {
       isi.push(h("div", { class: "baris" }, pemilihPeriode(riwayat.map((r) => r.periode), dipilih.periode)), h("div", { class: "kisi" },
         h("div", { class: "kartu" }, h("h2", {}, "Skor total"), h("div", { class: "besar" }, angka(dipilih.total, 2)), h("p", {}, statusPeriode(dipilih.periode), " ", !dipilih.lengkap && lencana("Data belum lengkap", "warn")),
           h("p", { class: "redup" }, kr.length ? `Perlu dikembangkan: ${kr.map((k) => labelK(k.key).toLowerCase()).join(", ")}.` : "Tidak ada kompetensi di bawah syarat pada data yang tersedia.")),
-        h("div", { class: "kartu" }, h("h2", {}, "Skor per bulan"), !riwayat.some((r) => r.lengkap) && h("p", { class: "redup" }, "Belum ada bulan dengan skor lengkap."), h("div", { class: "tren" }, riwayat.filter((r) => r.lengkap).reverse().map((r) => h("div", { title: `${namaBulan(r.periode.bulan)}: ${angka(r.total, 2)}` }, angka(r.total), h("i", { gaya: { height: `${(r.total ?? 0) * 1.1}px` } }), new Date(`${r.periode.bulan}-01T00:00:00`).toLocaleDateString("id-ID", { month: "short", year: "2-digit" })))))),
+        h("div", { class: "kartu" }, h("h2", {}, "Skor per bulan"), riwayat.some((r) => r.lengkap) ? grafik(riwayat.filter((r) => r.lengkap).reverse().map((r) => ({ bulan: r.periode.bulan, nilai: r.total })), "Skor per bulan") : h("p", { class: "redup" }, "Belum ada bulan dengan skor lengkap."))),
       h("div", { class: "kartu" }, h("h2", {}, "Skor kompetensi"), h("p", { class: "redup" }, "Garis tegak menandai syarat minimal sub unit."), kompetensi(dipilih)));
       if (dipilih.rinci) isi.push(h("div", { class: "kartu" }, h("h2", {}, "Asal nilai"), h("p", { class: "redup" }, `${dipilih.jumlahSejawat} penilai sejawat; dihitung bila minimal ${acuan.pengaturan.minSejawat}.`), tabel(["Aspek", "#Atasan", "#Rata-rata sejawat"], acuan.perilaku.map((k) => h("tr", {}, h("td", {}, labelK(k)), n(angka(dipilih.rinci[k].atasan)), n(angka(dipilih.rinci[k].sejawat)))))));
       if (dipilih.catatanAtasan.length) isi.push(h("div", { class: "kartu" }, h("h2", {}, "Catatan atasan"), h("ul", {}, dipilih.catatanAtasan.map((c) => h("li", {}, c)))));
@@ -318,7 +342,7 @@ async function formSubUnit(u) {
 }
 
 function halamanMasuk() {
-  $app.replaceChildren(h("main", {}, h("div", { class: "kartu masuk" }, h("h1", {}, "HRD Fakultas Ilmu Pendidikan"), h("form", { onsubmit: aksi(async (e) => {
+  $app.replaceChildren(h("main", {}, h("div", { class: "kartu masuk" }, h("h1", {}, "HRD Fakultas Ilmu Pendidikan"), h("p", { class: "redup" }, "Masuk untuk mengisi penilaian dan melihat skor kompetensi Anda."), h("form", { onsubmit: aksi(async (e) => {
     const galat = e.target.querySelector("[role=alert]"); galat.hidden = true;
     try { saya = await api("POST", "/api/masuk", medan(e.target)); } catch (x) { galat.textContent = x.message; galat.hidden = false; e.target.sandi.select(); return; }
     alamat = "#/beranda"; history.replaceState(null, "", alamat); tampil();
@@ -343,14 +367,20 @@ async function tampil() {
     const judul = main.querySelector("h1");
     judul?.setAttribute("tabindex", "-1");
     document.title = `${nama === "beranda" ? "Beranda" : judul?.textContent ?? "HRD"} | HRD Fakultas Ilmu Pendidikan`;
-    $app.replaceChildren(h("header", { class: "atas" }, h("div", { class: "judul" }, h("b", {}, "HRD Fakultas Ilmu Pendidikan"), h("small", {}, `${saya.nama} · ${peran}`)), !saya.wajibGanti && h("button", { onclick: () => (location.hash = "#/sandi") }, "Ganti sandi"),
-      h("button", { onclick: aksi(async () => { await api("POST", "/api/keluar"); saya = null; acuan = null; tampil(); }) }, "Keluar")),
-      menu.length ? h("nav", { "aria-label": "Menu utama" }, menu.map(([k, l]) => h("a", { href: `#/${k}`, "aria-current": nama === k && "page" }, l))) : "", main);
-    $app.querySelector("nav [aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
+    const keluar = aksi(async () => { if (kotor && !(await yakin("Keluar tanpa menyimpan?", "Data keterlambatan yang baru diisi akan hilang.", "Keluar", true))) return; await api("POST", "/api/keluar"); kotor = false; saya = null; acuan = null; tampil(); });
+    const tautan = ([k, l]) => h("a", { href: `#/${k}`, "aria-current": nama === k && "page" }, ikon(k), h("span", {}, l));
+    const akun = () => h("div", { class: "akun" }, h("div", { class: "siapa" }, h("b", {}, saya.nama), h("small", {}, peran)), !saya.wajibGanti && h("a", { href: "#/sandi", "aria-current": nama === "sandi" && "page" }, ikon("kunci"), h("span", {}, "Ganti kata sandi")), h("button", { onclick: keluar }, ikon("keluar"), h("span", {}, "Keluar")));
+    const kelola = lihatSemua() ? menu.filter((m) => KELOLA.includes(m[0])) : [], kerja = menu.filter((m) => !kelola.includes(m));
+    const daftarMenu = () => [h("div", { class: "grup" }, kerja.map(tautan)), kelola.length > 0 && h("div", { class: "grup" }, h("small", {}, "Kelola"), kelola.map(tautan))];
+    const laci = h("div", { id: "laci", popover: "auto", "aria-label": "Menu lengkap" }, daftarMenu(), akun());
+    const utama = menu.slice(0, 4), diLaci = menu.length > 0 && !utama.some((m) => m[0] === nama);
+    $app.replaceChildren(h("div", { class: "kerangka" },
+      h("aside", {}, h("div", { class: "merek" }, h("b", {}, "HRD"), h("span", {}, "Fakultas Ilmu Pendidikan")), menu.length > 0 && h("nav", { "aria-label": "Menu utama" }, daftarMenu()), akun()), main,
+      h("nav", { class: "bawah", "aria-label": "Menu ponsel" }, utama.map(([k, l]) => tautan([k, k === "rekap" ? "Rekap" : l])), h("button", { popovertarget: "laci", "aria-current": diLaci && "page" }, ikon("menu"), h("span", {}, "Menu")))), laci);
   } catch (e) {
     if (giliran !== urutan || !saya) return;
     toast(e.message, true);
-    if (!$app.querySelector("nav")) $app.replaceChildren(h("main", {}, h("div", { class: "kartu" }, h("p", {}, e.message), h("button", { onclick: tampil }, "Coba lagi"))));
+    if (!$app.querySelector("aside")) $app.replaceChildren(h("main", {}, h("div", { class: "kartu" }, h("p", {}, e.message), h("button", { onclick: tampil }, "Coba lagi"))));
   }
 }
 window.addEventListener("beforeunload", (e) => { if (kotor) e.preventDefault(); });
@@ -365,6 +395,7 @@ window.addEventListener("hashchange", async () => {
   }
   const pindah = location.hash.split("?")[0] !== alamat.split("?")[0];
   alamat = location.hash;
+  document.querySelector("#laci:popover-open")?.hidePopover();
   if (pindah) window.scrollTo(0, 0);
   await tampil();
   if (pindah) document.querySelector("main h1")?.focus({ preventScroll: true });
