@@ -83,25 +83,29 @@ function pemilihPeriode(daftar, terpilih) {
 function ubahParameter(k, v) { const q = parameter(); v ? q.set(k, v) : q.delete(k); location.hash = `${location.hash.split("?")[0]}?${q}`; }
 
 // ---------------------------------------------------------------- komponen skor
-function kompetensi(r) {
-  return r.komponen.map((k) => h("div", { class: "komp", title: `${labelK(k.key)}: ${angka(k.skor)} (syarat minimal ${k.minimum})` },
-    h("span", {}, labelK(k.key)),
-    h("div", { class: "meter" }, h("i", { gaya: { width: `${k.skor ?? 0}%` } }), k.minimum > 0 && h("b", { gaya: { left: `${k.minimum}%` } })),
-    h("span", { class: "n" }, angka(k.skor)),
-    k.memenuhi === null ? lencana("Belum ada") : k.minimum === 0 ? lencana("Tanpa syarat") : k.memenuhi ? lencana("Memenuhi", "ok", "cek") : lencana(`Min. ${k.minimum}`, "bad", "silang")));
-}
-/** Grafik garis satu seri. Titik dapat diarahkan atau difokus untuk membaca nilainya. */
-function grafik(titik, label) {
-  const nilai = titik.map((t) => t.nilai), bawah = Math.max(0, Math.floor((Math.min(...nilai) - 4) / 10) * 10), atas = Math.min(100, Math.ceil((Math.max(...nilai) + 4) / 10) * 10);
-  const x = (i) => (titik.length === 1 ? 50 : (i / (titik.length - 1)) * 100), y = (v) => 100 - ((v - bawah) / (atas - bawah)) * 100;
-  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), garis = document.createElementNS(NS, "polyline");
-  svg.setAttribute("viewBox", "0 0 100 100"); svg.setAttribute("preserveAspectRatio", "none"); svg.setAttribute("aria-hidden", "true");
-  garis.setAttribute("points", titik.map((t, i) => `${x(i)},${y(t.nilai)}`).join(" ")); svg.append(garis);
+const NS = "http://www.w3.org/2000/svg";
+const svgEl = (t, a, isi) => { const x = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) x.setAttribute(k, v); if (isi !== undefined) x.textContent = isi; return x; };
+/** Skor enam bulan terakhir sebagai tiang tipis dari nol; nilai tertulis di atas tiap tiang. */
+function kartuTren(judul, semua) {
+  const t = semua.slice(-6), kini = t.at(-1), lalu = t.at(-2), beda = lalu ? Math.round((kini.nilai - lalu.nilai) * 10) / 10 : null;
   const singkat = (b) => new Date(`${b}-01T00:00:00`).toLocaleDateString("id-ID", { month: "short" });
-  return h("div", { class: "grafik", role: "group", "aria-label": label }, [atas, (atas + bawah) / 2, bawah].map((v) => h("span", { class: "skalay", gaya: { top: `${y(v)}%` } }, angka(v, 0))), svg,
-    titik.map((t, i) => h("button", { type: "button", class: `titik ${i === titik.length - 1 ? "akhir" : ""} ${titik.length > 1 && i === 0 ? "kiri" : ""} ${titik.length > 1 && i === titik.length - 1 ? "kanan" : ""}`, gaya: { left: `${x(i)}%`, top: `${y(t.nilai)}%` }, "aria-label": `${namaBulan(t.bulan)}: ${angka(t.nilai)}` }, h("span", { class: "tip" }, h("b", {}, angka(t.nilai)), ` ${namaBulan(t.bulan)}`))),
-    titik.map((t, i) => h("span", { class: "skalax", gaya: { left: `${x(i)}%` } }, singkat(t.bulan))));
+  return h("section", { class: "kartu p-tren" }, h("h2", {}, judul), !kini ? h("p", { class: "redup" }, "Tampil setelah ada bulan yang ditutup dengan data lengkap.") : [
+    h("p", { class: "utama-angka" }, h("span", { class: "besar" }, angka(kini.nilai)), h("span", { class: "redup" }, namaBulan(kini.bulan), beda !== null && h("span", { class: "blok" }, beda === 0 ? "Sama dengan bulan sebelumnya" : [ikon(beda > 0 ? "naik" : "turun"), `${beda > 0 ? "Naik" : "Turun"} ${angka(Math.abs(beda))} dari ${singkat(lalu.bulan)}`]))),
+    h("ol", { class: "tiang", "aria-label": "Skor per bulan" }, t.map((x) => h("li", {}, h("span", { class: "n" }, angka(x.nilai)), h("div", {}, h("i", { gaya: { height: `${x.nilai}%` } })), h("small", {}, singkat(x.bulan)))))]);
 }
+function cincin(persen, besar, kecil) {
+  const svg = svgEl("svg", { viewBox: "0 0 120 120", "aria-hidden": "true" });
+  svg.append(svgEl("circle", { cx: 60, cy: 60, r: 51, class: "c-dasar" }));
+  if (persen > 0) svg.append(svgEl("circle", { cx: 60, cy: 60, r: 51, class: "c-isi", pathLength: 100, "stroke-dasharray": `${persen} 100`, transform: "rotate(-90 60 60)" }));
+  return h("div", { class: "cincin" }, svg, h("div", {}, h("b", {}, besar), h("small", {}, kecil)));
+}
+/** Bilah bersegmen; setiap ruas punya keterangan tertulis di bawahnya. */
+const ruas = (bagian) => [h("div", { class: "ruas", "aria-hidden": "true" }, bagian.filter((b) => b.nilai).map((b) => h("i", { class: b.kelas, gaya: { "flex-grow": String(b.nilai) } }))),
+  h("ul", { class: "ket" }, bagian.map((b) => h("li", {}, h("i", { class: b.kelas }), h("span", {}, b.label), h("b", { class: "n" }, String(b.nilai)))))];
+const akordeon = (butir) => h("section", { class: "kartu p-rinci" }, butir.filter(Boolean).map(([judul, ...isi], i) => h("details", { open: i === 0 }, h("summary", {}, judul), h("div", { class: "isi-rinci" }, isi))));
+const daftarGelap = (judul, angkaKanan, butir, kaki) => h("section", { class: "gelap" }, h("div", { class: "gelap-atas" }, h("h2", {}, judul), h("span", { class: "n" }, angkaKanan)), h("ul", {}, butir), kaki);
+/** Kartu foto besar dengan nama di atasnya. */
+const kartuFoto = (id, nama, keterangan, skor, tombol) => h("section", { class: "kartu-foto p-foto" }, foto(id, nama, "besar-foto"), h("div", { class: "nama-besar" }, h("div", {}, h("b", {}, nama), h("span", {}, keterangan)), skor && h("span", { class: "skor-pil n" }, skor), tombol));
 /** Foto pegawai, atau inisial bila belum ada. */
 function foto(id, nama, kelas = "") {
   const v = acuan?.foto[id];
@@ -126,13 +130,12 @@ function blokFoto(g) {
       await segarkan(); toast("Foto tersimpan"); tampil();
     } catch (e) { toast(e.message, true); input.value = ""; }
   } });
-  return h("div", { class: "blok-foto" }, foto(g.id, g.nama, "besar-foto"), boleh && [input, h("button", { type: "button", onclick: () => input.click() }, acuan.foto[g.id] ? "Ganti foto" : "Unggah foto"),
+  return boleh && h("div", { class: "blok-foto" }, [input, h("button", { type: "button", onclick: () => input.click() }, acuan.foto[g.id] ? "Ganti foto" : "Unggah foto"),
     acuan.foto[g.id] && h("button", { type: "button", class: "bahaya", onclick: aksi(async () => { if (!(await yakin("Hapus foto?", "Foto diganti dengan inisial nama.", "Hapus foto", true))) return; await api("DELETE", `/api/foto/${g.id}`); await segarkan(); tampil(); }) }, "Hapus")]);
 }
 /** Diagram laba-laba: skor terhadap syarat minimal. Angka tercantum pada label, jadi tidak bergantung pada arahan kursor. */
 function radar(komponen) {
-  const NS = "http://www.w3.org/2000/svg", R = 100, CX = 190, CY = 150, N = komponen.length;
-  const el = (t, a, isi) => { const x = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) x.setAttribute(k, v); if (isi !== undefined) x.textContent = isi; return x; };
+  const R = 100, CX = 190, CY = 150, N = komponen.length, el = svgEl;
   const pos = (i, v) => { const s = (i / N) * 2 * Math.PI - Math.PI / 2; return [CX + Math.cos(s) * R * v / 100, CY + Math.sin(s) * R * v / 100]; };
   const poli = (f) => komponen.map((k, i) => pos(i, f(k)).map((x) => x.toFixed(1)).join(",")).join(" ");
   const svg = el("svg", { viewBox: "2 20 376 252", class: "radar", role: "img", "aria-label": `Diagram kompetensi. ${komponen.map((k) => `${labelK(k.key)} ${angka(k.skor)}, syarat ${k.minimum}`).join("; ")}` });
@@ -180,26 +183,31 @@ const halaman = {
     for (const p of tugas.filter((x) => x.sisa)) isi.push(h("div", { class: "pesan" }, `Ada ${p.sisa} penilaian ${namaBulan(p.periode.bulan)} yang belum Anda isi. `, h("a", { href: "#/penilaian" }, "Isi sekarang")));
     if (!lihatSemua()) return [...isi, ...(await halaman.profil(saya.id, true))];
     if (!acuan.periode.length) return [...isi, admin() ? await langkahAwal() : kosongPeriode()];
-    const { tren, final: f, berjalan: j } = await api("GET", "/api/dasbor");
-    const panel = (kelas, judul, ...x) => h("section", { class: `kartu ${kelas}` }, h("h2", {}, judul), x);
+    const { tren, pegawai, final: f, berjalan: j } = await api("GET", "/api/dasbor");
     const orang = (o, kanan) => h("li", {}, foto(o.pegawaiId, o.nama), h("div", {}, h("a", { href: `#/profil/${o.pegawaiId}` }, o.nama), h("div", { class: "redup" }, o.subUnit ?? "Tanpa sub unit")), kanan);
-    const kini = tren.at(-1), lalu = tren.at(-2), beda = kini && lalu ? Math.round((kini.rata - lalu.rata) * 10) / 10 : null;
-    const progres = (l, { selesai, jumlah }, tautan) => h("div", { class: "progres" }, h("div", {}, admin() ? h("a", { href: tautan }, l) : h("span", {}, l), h("span", { class: "n" }, `${selesai} dari ${jumlah}`)), batang(jumlah ? (selesai / jumlah) * 100 : 0));
-    const beres = j && [j.atasan, j.sejawat, j.keterlambatan].every((x) => x.selesai >= x.jumlah);
-    isi.push(h("div", { class: "dasbor" },
-      panel("d-tren", "Rata-rata skor fakultas", kini ? [h("p", { class: "utama-angka" }, h("span", { class: "besar" }, angka(kini.rata)), h("span", {}, namaBulan(kini.bulan), beda !== null && h("span", { class: "redup" }, beda === 0 ? `, sama dengan ${namaBulan(lalu.bulan)}` : [", ", ikon(beda > 0 ? "naik" : "turun"), `${beda > 0 ? "naik" : "turun"} ${angka(Math.abs(beda))} dari ${namaBulan(lalu.bulan)}`]))),
-        grafik(tren.map((t) => ({ bulan: t.bulan, nilai: t.rata })), "Rata-rata skor per bulan")] : h("p", { class: "redup" }, "Tren muncul setelah periode pertama ditutup dengan data lengkap.")),
-      j ? panel("d-jalan", `Pengisian ${namaBulan(j.periode.bulan)}`, progres("Penilaian atasan", j.atasan, "#/periode"), progres("Penilaian sejawat", j.sejawat, "#/periode"), progres("Data keterlambatan", j.keterlambatan, `#/keterlambatan?periode=${j.periode.id}`),
-          h("p", { class: "redup" }, beres ? "Semua data masuk. Periode siap ditutup dan diterbitkan." : "Leaderboard terbit setelah periode ditutup."), admin() && h("a", { class: `tombol ${beres ? "utama" : ""}`, href: "#/periode" }, "Kelola periode"))
-        : panel("d-jalan", "Tidak ada periode berjalan", h("p", { class: "redup" }, "Buka bulan berikutnya untuk mulai mengumpulkan penilaian."), admin() && h("a", { class: "tombol utama", href: "#/periode" }, "Buka periode")),
-      f && f.lengkap > 0 && [
-        panel("d-syarat", "Pegawai yang memenuhi syarat", h("p", { class: "redup" }, `${f.memenuhi} dari ${f.lengkap} pegawai memenuhi ketujuh syarat pada ${namaBulan(f.periode.bulan)}.`),
-          [...f.kompetensi].sort((a, b) => a.memenuhi - b.memenuhi).map((k) => h("div", { class: "syarat" }, h("span", {}, labelK(k.key).replace(" (keterlambatan)", "")), batang((k.memenuhi / f.lengkap) * 100), h("span", { class: "n" }, `${k.memenuhi}/${f.lengkap}`)))),
-        panel("d-atas", "Peringkat teratas", h("ol", { class: "orang" }, f.teratas.map((o) => orang(o, h("span", { class: "n" }, h("b", {}, angka(o.total, 2)))))), h("a", { href: `#/leaderboard?periode=${f.periode.id}` }, "Buka leaderboard")),
-        f.fokus.butir.length > 0 && panel("d-fokus", `Fokus menuju target ${f.fokus.tahun}`, h("p", { class: "redup" }, `${f.fokus.tercapai} dari ${f.fokus.pegawai} pegawai sudah mencapai semua target.${sisa(f.fokus)}`),
-          h("ol", { class: "saran" }, f.fokus.butir.map((b) => h("li", {}, h("div", { class: "saran-judul" }, h("b", {}, labelK(b.key)), h("span", { class: "redup" }, `${b.jumlah} pegawai di bawah target, rata-rata kurang ${angka(b.rataSelisih)} poin`)), h("p", {}, b.saran))))),
-        panel("d-unit", "Perbandingan sub unit", tabel(["Sub unit", "#Rata-rata", "#Memenuhi syarat"], f.unit.map((u) => h("tr", {}, h("td", {}, u.nama), n(angka(u.rata)), n(`${u.memenuhi} dari ${u.jumlah}`))))),
-        panel("d-perhatian", "Perlu pengembangan", f.perhatian.length ? [h("ul", { class: "orang" }, f.perhatian.map((o) => orang(o, h("span", { class: "redup kanan", title: o.kurang.map(labelK).join(", ") }, `${o.kurang.length} di bawah syarat`)))), h("a", { href: `#/rekap?periode=${f.periode.id}` }, "Buka rekap kompetensi")] : h("p", { class: "redup" }, "Semua pegawai memenuhi syarat sub unitnya."))]));
+    const pil = (l, { selesai, jumlah }, kelas) => { const persen = jumlah ? Math.round((selesai / jumlah) * 100) : 0; return h("div", { class: "pil" }, h("div", {}, h("span", {}, l), h("b", { class: "n" }, `${selesai}/${jumlah}`)), h("div", { class: `pil-bar ${kelas}` }, h("i", { gaya: { width: `${persen}%` } }))); };
+    const jumlah = (nama, l, v) => h("div", { class: "jumlah" }, h("span", { class: "bulat" }, ikon(nama)), h("dt", {}, l), h("dd", { class: "n" }, String(v)));
+    const beres = j && [j.atasan, j.sejawat, j.keterlambatan].every((x) => x.selesai >= x.jumlah), ada = f && f.lengkap > 0;
+    isi.push(h("div", { class: "pembuka" },
+      h("section", { class: "pengisian" }, h("h2", {}, j ? `Pengisian ${namaBulan(j.periode.bulan)}` : "Tidak ada periode berjalan"),
+        admin() && h("a", { class: `tombol ${beres || !j ? "utama" : ""}`, href: "#/periode" }, j ? "Kelola periode" : "Buka periode"),
+        j ? h("div", { class: "deret-pil" }, pil("Atasan", j.atasan, "tua"), pil("Sejawat", j.sejawat, "kuning"), pil("Keterlambatan", j.keterlambatan, "arsir")) : h("p", { class: "redup" }, "Buka bulan berikutnya untuk mulai mengumpulkan penilaian."),
+        beres && h("p", {}, "Semua data masuk. Periode siap ditutup dan diterbitkan.")),
+      h("dl", { class: "deret-jumlah" }, jumlah("pegawai", "Pegawai dinilai", pegawai), jumlah("subunit", "Sub unit", acuan.subUnit.length), ada && jumlah("penilaian", "Memenuhi syarat", f.memenuhi))));
+    const kartuRata = kartuTren("Rata-rata skor", tren.map((t) => ({ bulan: t.bulan, nilai: t.rata })));
+    if (!ada) return [...isi, kartuRata];
+    const juara = f.teratas[0], tepat = f.kompetensi.find((k) => k.key === "ketepatan").memenuhi, bulan = namaBulan(f.periode.bulan);
+    isi.push(h("div", { class: "papan" },
+      h("a", { class: "tautan-foto p-foto", href: `#/profil/${juara.pegawaiId}` }, kartuFoto(juara.pegawaiId, juara.nama, `Skor tertinggi ${bulan}`, angka(juara.total, 2))),
+      kartuRata,
+      h("section", { class: "kartu p-cincin" }, h("h2", {}, "Ketepatan waktu"), cincin((tepat / f.lengkap) * 100, `${Math.round((tepat / f.lengkap) * 100)}%`, `${tepat} dari ${f.lengkap}`), h("p", { class: "redup tengah" }, "pegawai memenuhi syarat ketepatan waktu")),
+      h("div", { class: "p-kanan" }, h("section", { class: "kartu" }, h("h2", {}, "Syarat kompetensi"), ruas([{ label: "Memenuhi semua", nilai: f.sebaran.memenuhi, kelas: "r-kuning" }, { label: "Kurang 1–2 kompetensi", nilai: f.sebaran.sedikit, kelas: "r-tua" }, { label: "Kurang 3 atau lebih", nilai: f.sebaran.banyak, kelas: "r-abu" }])),
+        daftarGelap(`Target ${f.fokus.tahun}`, `${f.fokus.tercapai}/${f.fokus.pegawai}`, f.fokus.butir.map((b) => h("li", {}, h("div", {}, h("b", {}, labelK(b.key)), h("small", {}, `${b.jumlah} pegawai di bawah target, rata-rata kurang ${angka(b.rataSelisih)} poin`), h("p", {}, b.saran)))),
+          h("p", { class: "gelap-kaki" }, `${f.fokus.tercapai} dari ${f.fokus.pegawai} pegawai mencapai semua target.${sisa(f.fokus)}`))),
+      akordeon([["Peringkat teratas", h("ol", { class: "orang" }, f.teratas.map((o) => orang(o, h("b", { class: "n" }, angka(o.total, 2))))), h("a", { href: `#/leaderboard?periode=${f.periode.id}` }, "Buka leaderboard")],
+        ["Perlu pengembangan", f.perhatian.length ? h("ul", { class: "orang" }, f.perhatian.map((o) => orang(o, h("span", { class: "redup kanan", title: o.kurang.map(labelK).join(", ") }, `${o.kurang.length} kurang`)))) : h("p", { class: "redup" }, "Semua pegawai memenuhi syarat sub unitnya."), h("a", { href: `#/rekap?periode=${f.periode.id}` }, "Buka rekap kompetensi")]]),
+      h("div", { class: "p-tengah" }, h("section", { class: "kartu" }, h("h2", {}, "Pegawai yang memenuhi syarat per kompetensi"), [...f.kompetensi].sort((a, b) => a.memenuhi - b.memenuhi).map((k) => h("div", { class: "syarat" }, h("span", {}, labelK(k.key).replace(" (keterlambatan)", "")), batang((k.memenuhi / f.lengkap) * 100), h("span", { class: "n" }, `${k.memenuhi}/${f.lengkap}`)))),
+        h("section", { class: "kartu" }, h("h2", {}, "Perbandingan sub unit"), tabel(["Sub unit", "#Rata-rata", "#Memenuhi syarat"], f.unit.map((u) => h("tr", {}, h("td", {}, u.nama), n(angka(u.rata)), n(`${u.memenuhi} dari ${u.jumlah}`))))))));
     return isi;
   },
 
@@ -272,20 +280,22 @@ const halaman = {
     const d = await api("GET", `/api/pegawai/${Number(id)}`);
     const { pegawai: g, riwayat } = d;
     const dipilih = riwayat.find((x) => String(x.periode.id) === parameter().get("periode")) ?? riwayat[0];
-    const isi = [h("section", { class: "kartu identitas" }, blokFoto(g), h("div", {}, h(ringkas ? "h2" : "h1", {}, g.nama), h("dl", { class: "ringkas" },
-      [["NIP", g.nip], ["Kategori", g.kategori], ["Sub unit", g.subUnit ?? "Belum ditempatkan"], ["Pendidikan", `${g.pendidikan}${g.jurusan ? ` ${g.jurusan}` : ""}`]].map(([l, v]) => h("div", {}, h("dt", {}, l), h("dd", {}, v))))))];
+    const isi = [!ringkas && h("h1", {}, g.nama)];
+    const data = ["Data pegawai", h("dl", { class: "data" }, [["NIP", g.nip], ["Kategori", g.kategori], ["Sub unit", g.subUnit ?? "Belum ditempatkan"], ["Pendidikan", `${g.pendidikan}${g.jurusan ? ` ${g.jurusan}` : ""}`]].map(([l, v]) => h("div", {}, h("dt", {}, l), h("dd", {}, v))))];
+    const potret = kartuFoto(g.id, g.nama, g.kategori, null, blokFoto(g));
     if (dipilih) {
-      const kr = kekurangan(dipilih);
-      isi.push(h("div", { class: "baris" }, pemilihPeriode(riwayat.map((r) => r.periode), dipilih.periode)), h("div", { class: "kisi" },
-        h("div", { class: "kartu" }, h("h2", {}, "Skor total"), h("div", { class: "besar" }, angka(dipilih.total, 2)), h("p", {}, statusPeriode(dipilih.periode), " ", !dipilih.lengkap && lencana("Data belum lengkap", "warn")),
-          h("p", { class: "redup" }, kr.length ? `Perlu dikembangkan: ${kr.map((k) => labelK(k.key).toLowerCase()).join(", ")}.` : "Tidak ada kompetensi di bawah syarat pada data yang tersedia.")),
-        h("div", { class: "kartu" }, h("h2", {}, "Skor per bulan"), riwayat.some((r) => r.lengkap) ? grafik(riwayat.filter((r) => r.lengkap).reverse().map((r) => ({ bulan: r.periode.bulan, nilai: r.total })), "Skor per bulan") : h("p", { class: "redup" }, "Belum ada bulan dengan skor lengkap."))),
-      h("div", { class: "dua" }, h("div", { class: "kartu" }, h("h2", {}, "Peta kompetensi"), radar(dipilih.komponen)),
-        h("div", { class: "kartu" }, h("h2", {}, "Skor kompetensi"), h("p", { class: "redup" }, "Garis tegak menandai syarat minimal sub unit."), kompetensi(dipilih))), kartuTarget(d.target));
-      if (dipilih.rinci) isi.push(h("div", { class: "kartu" }, h("h2", {}, "Asal nilai"), h("p", { class: "redup" }, `${dipilih.jumlahSejawat} penilai sejawat; dihitung bila minimal ${acuan.pengaturan.minSejawat}.`), tabel(["Aspek", "#Atasan", "#Rata-rata sejawat"], acuan.perilaku.map((k) => h("tr", {}, h("td", {}, labelK(k)), n(angka(dipilih.rinci[k].atasan)), n(angka(dipilih.rinci[k].sejawat)))))));
-      if (dipilih.catatanAtasan.length) isi.push(h("div", { class: "kartu" }, h("h2", {}, "Catatan atasan"), h("ul", {}, dipilih.catatanAtasan.map((c) => h("li", {}, c)))));
-      if (dipilih.catatan.length) isi.push(h("div", { class: "kartu" }, h("h2", {}, "Catatan rekan sejawat (tanpa nama)"), h("ul", {}, dipilih.catatan.map((c) => h("li", {}, c)))));
-    } else isi.push(h("div", { class: "kartu" }, "Skor akan tampil setelah periode penilaian ditutup."));
+      const k = dipilih.komponen, lolos = k.filter((x) => x.memenuhi).length, t = d.target;
+      const catatan = (judul, c) => c.length > 0 && [judul, h("ul", { class: "catatan" }, c.map((x) => h("li", {}, x)))];
+      isi.push(h("div", { class: "baris" }, pemilihPeriode(riwayat.map((r) => r.periode), dipilih.periode)), h("div", { class: "papan" }, potret,
+        kartuTren("Skor per bulan", riwayat.filter((r) => r.lengkap).reverse().map((r) => ({ bulan: r.periode.bulan, nilai: r.total }))),
+        h("section", { class: "kartu p-cincin" }, h("h2", {}, "Skor total"), cincin(dipilih.total ?? 0, angka(dipilih.total, 2), "dari 100"), h("p", { class: "tengah" }, statusPeriode(dipilih.periode), " ", !dipilih.lengkap && lencana("Data belum lengkap", "warn"))),
+        h("div", { class: "p-kanan" }, t && h("section", { class: "kartu" }, h("h2", {}, `Target ${t.tahun}`), ruas([{ label: "Tercapai", nilai: t.tercapai, kelas: "r-kuning" }, { label: "Belum tercapai", nilai: t.butir.length, kelas: "r-tua" }])),
+          daftarGelap("Syarat sub unit", `${lolos}/${k.length}`, k.map((x) => h("li", {}, h("div", {}, h("b", {}, labelK(x.key).replace(" (keterlambatan)", "")), h("small", { class: "n" }, x.skor === null ? `Belum ada data, minimal ${angka(x.minimum, 0)}` : `Skor ${angka(x.skor)}, minimal ${angka(x.minimum, 0)}`)),
+            h("span", { class: `tanda ${x.memenuhi ? "ya" : ""}` }, x.skor === null ? "Belum ada" : x.memenuhi ? [ikon("cek"), "Memenuhi"] : [ikon("silang"), "Kurang"]))))),
+        akordeon([data, dipilih.rinci && ["Asal nilai", h("p", { class: "redup" }, `${dipilih.jumlahSejawat} penilai sejawat; dihitung bila minimal ${acuan.pengaturan.minSejawat}.`), tabel(["Aspek", "#Atasan", "#Sejawat"], acuan.perilaku.map((x) => h("tr", {}, h("td", {}, PENDEK[x]), n(angka(dipilih.rinci[x].atasan)), n(angka(dipilih.rinci[x].sejawat)))))],
+          catatan("Catatan atasan", dipilih.catatanAtasan), catatan("Catatan rekan sejawat (tanpa nama)", dipilih.catatan)]),
+        h("div", { class: "p-tengah" }, h("section", { class: "kartu" }, h("h2", {}, "Peta kompetensi"), radar(k)))), kartuTarget(t));
+    } else isi.push(h("div", { class: "papan" }, potret, akordeon([data]), h("div", { class: "kartu p-tengah" }, "Skor akan tampil setelah periode penilaian ditutup.")));
     isi.push(h("div", { class: "kartu" }, h("h2", {}, "Pendidikan nonformal (pelatihan, kursus, sertifikasi)"),
       admin() && h("form", { class: "baris", onsubmit: aksi(async (e) => { const m = medan(e.target); await api("POST", `/api/pegawai/${g.id}/pelatihan`, { ...m, jp: Number(m.jp) }); toast("Pelatihan ditambahkan"); tampil(); }) },
         isian("Nama pelatihan", "nama", { required: true, maxlength: 200 }), isian("Penyelenggara", "penyelenggara", { maxlength: 150 }), isian("Tanggal selesai", "tanggal", { type: "date", required: true }), isian("Jam pelajaran (JP)", "jp", { type: "number", min: 1, max: 5000, required: true }), h("button", { class: "utama" }, "Tambah")),
@@ -431,17 +441,19 @@ async function tampil() {
     const keluar = aksi(async () => { if (kotor && !(await yakin("Keluar tanpa menyimpan?", "Data keterlambatan yang baru diisi akan hilang.", "Keluar", true))) return; await api("POST", "/api/keluar"); kotor = false; saya = null; acuan = null; tampil(); });
     const tautan = ([k, l]) => h("a", { href: `#/${k}`, "aria-current": nama === k && "page" }, ikon(k), h("span", {}, l));
     const akun = () => h("div", { class: "akun" }, h("div", { class: "siapa" }, foto(saya.id, saya.nama), h("div", {}, h("b", {}, saya.nama), h("small", {}, peran))), !saya.wajibGanti && h("a", { href: "#/sandi", "aria-current": nama === "sandi" && "page" }, ikon("kunci"), h("span", {}, "Ganti kata sandi")), h("button", { onclick: keluar }, ikon("keluar"), h("span", {}, "Keluar")));
+    const pendek = (k, l) => (k === "rekap" ? "Rekap" : l);
     const kelola = lihatSemua() ? menu.filter((m) => KELOLA.includes(m[0])) : [], kerja = menu.filter((m) => !kelola.includes(m));
     const daftarMenu = () => [h("div", { class: "grup" }, kerja.map(tautan)), kelola.length > 0 && h("div", { class: "grup" }, h("small", {}, "Kelola"), kelola.map(tautan))];
     const laci = h("div", { id: "laci", popover: "auto", "aria-label": "Menu lengkap" }, daftarMenu(), akun());
     const utama = menu.slice(0, 4), diLaci = menu.length > 0 && !utama.some((m) => m[0] === nama);
     $app.replaceChildren(h("div", { class: "kerangka" },
-      h("aside", {}, h("div", { class: "merek" }, h("b", {}, "HRD"), h("span", {}, "Fakultas Ilmu Pendidikan")), menu.length > 0 && h("nav", { "aria-label": "Menu utama" }, daftarMenu()), akun()), main,
-      h("nav", { class: "bawah", "aria-label": "Menu ponsel" }, utama.map(([k, l]) => tautan([k, k === "rekap" ? "Rekap" : l])), h("button", { popovertarget: "laci", "aria-current": diLaci && "page" }, ikon("menu"), h("span", {}, "Menu")))), laci);
+      h("header", { class: "atas" }, h("a", { class: "merek", href: "#/beranda" }, h("b", {}, "HRD"), h("span", {}, "FIP")), menu.length > 0 && h("nav", { class: "pil-menu", "aria-label": "Menu utama" }, menu.filter((m) => m[0] !== "pengaturan").map(([k, l]) => h("a", { href: `#/${k}`, "aria-current": nama === k && "page" }, pendek(k, l)))),
+        h("div", { class: "kanan-atas" }, admin() && menu.length > 0 && h("a", { class: "bulat-besar", href: "#/pengaturan", "aria-label": "Pengaturan", title: "Pengaturan", "aria-current": nama === "pengaturan" && "page" }, ikon("pengaturan")), h("button", { class: "bulat-besar", popovertarget: "akun", "aria-label": `Akun ${saya.nama}` }, foto(saya.id, saya.nama)))), main,
+      h("nav", { class: "bawah", "aria-label": "Menu ponsel" }, utama.map(([k, l]) => tautan([k, pendek(k, l)])), h("button", { popovertarget: "laci", "aria-current": diLaci && "page" }, ikon("menu"), h("span", {}, "Menu")))), laci, h("div", { id: "akun", popover: "auto", "aria-label": "Akun" }, akun()));
   } catch (e) {
     if (giliran !== urutan || !saya) return;
     toast(e.message, true);
-    if (!$app.querySelector("aside")) $app.replaceChildren(h("main", {}, h("div", { class: "kartu" }, h("p", {}, e.message), h("button", { onclick: tampil }, "Coba lagi"))));
+    if (!$app.querySelector("header.atas")) $app.replaceChildren(h("main", {}, h("div", { class: "kartu" }, h("p", {}, e.message), h("button", { onclick: tampil }, "Coba lagi"))));
   }
 }
 window.addEventListener("beforeunload", (e) => { if (kotor) e.preventDefault(); });
@@ -456,7 +468,7 @@ window.addEventListener("hashchange", async () => {
   }
   const pindah = location.hash.split("?")[0] !== alamat.split("?")[0];
   alamat = location.hash;
-  document.querySelector("#laci:popover-open")?.hidePopover();
+  document.querySelector(":is(#laci, #akun):popover-open")?.hidePopover();
   if (pindah) window.scrollTo(0, 0);
   await tampil();
   if (pindah) document.querySelector("main h1")?.focus({ preventScroll: true });

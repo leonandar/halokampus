@@ -106,6 +106,8 @@ describe("API HRD", () => {
     expect(dasbor.final).toMatchObject({ lengkap: 5, jumlah: 6, memenuhi: 0 }); // semua kurang di pendidikan nonformal
     expect(dasbor.final.kompetensi.find((x: any) => x.key === "nonformal").memenuhi).toBe(0);
     expect(dasbor.final.teratas[0].nama).toBe("P-a");
+    const { memenuhi, sedikit, banyak } = dasbor.final.sebaran;
+    expect([memenuhi, memenuhi + sedikit + banyak, dasbor.pegawai]).toEqual([0, 5, 6]);
     expect(dasbor.berjalan).toBeNull();
     expect((await k.kepala!("GET", "/api/dasbor")).status).toBe(403);
 

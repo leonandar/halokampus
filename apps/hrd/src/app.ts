@@ -355,11 +355,13 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     const hitung = (sql: string) => db.get<{ n: number }>(sql, buka!.id)!.n;
     const dinilai = "SELECT id FROM pegawai WHERE aktif = 1 AND dinilai = 1";
     const pegawai = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM (${dinilai})`)!.n;
+    const jumlahKurang = lengkap.map((h) => kurang(h).length);
     return {
-      tren,
+      tren, pegawai,
       final: akhir ? {
         periode: akhir.p, lengkap: lengkap.length, jumlah: akhir.h.length, memenuhi: lengkap.filter((h) => !kurang(h).length).length,
         kompetensi: KEYS.map((key) => ({ key, memenuhi: lengkap.filter((h) => h.komponen.find((k) => k.key === key)!.memenuhi).length })),
+        sebaran: { memenuhi: jumlahKurang.filter((x) => x === 0).length, sedikit: jumlahKurang.filter((x) => x === 1 || x === 2).length, banyak: jumlahKurang.filter((x) => x > 2).length },
         fokus: fokusFakultas(akhir.p.bulan, lengkap.map((h) => h.komponen), db.settings()),
         unit, teratas: peringkat(lengkap.map((h) => ({ pegawaiId: h.pegawaiId, nama: h.nama, subUnit: h.subUnit, total: h.total! }))).slice(0, 5),
         perhatian: lengkap.map((h) => ({ pegawaiId: h.pegawaiId, nama: h.nama, subUnit: h.subUnit, total: h.total!, kurang: kurang(h) })).filter((h) => h.kurang.length).sort((a, b) => b.kurang.length - a.kurang.length || a.total - b.total).slice(0, 5),
