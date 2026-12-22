@@ -62,6 +62,13 @@ const MIGRATIONS = [
   `
   CREATE TABLE foto (pegawai_id INTEGER PRIMARY KEY REFERENCES pegawai(id) ON DELETE CASCADE, versi INTEGER NOT NULL, data BLOB NOT NULL);
   `,
+  `
+  -- Alamat rumah dipisah dari tabel pegawai agar tidak ikut terbawa ke daftar yang dilihat umum.
+  CREATE TABLE alamat (
+    pegawai_id INTEGER PRIMARY KEY REFERENCES pegawai(id) ON DELETE CASCADE, alamat TEXT NOT NULL,
+    lat REAL CHECK (lat BETWEEN -90 AND 90), lng REAL CHECK (lng BETWEEN -180 AND 180), CHECK ((lat IS NULL) = (lng IS NULL))
+  );
+  `,
 ];
 
 export const KATEGORI_AWAL = ["Keamanan", "Parkir", "Staf Akademik", "Penjaga Gedung", "Keuangan", "Driver", "Laboran", "Lainnya"];

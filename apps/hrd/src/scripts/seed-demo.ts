@@ -47,6 +47,8 @@ const kini = new Date();
 const bulanMundur = (n: number) => new Date(Date.UTC(kini.getFullYear(), kini.getMonth() - n, 1)).toISOString().slice(0, 7);
 for (const o of orang) for (let i = antara(0, 3); i > 0; i--)
   db.run("INSERT INTO pelatihan (pegawai_id, nama, penyelenggara, tanggal, jp) VALUES (?, ?, 'Penyelenggara DEMO', ?, ?)", o.id, ["Pelayanan prima", "K3 dasar", "Aplikasi perkantoran", "Komunikasi efektif"][antara(0, 3)]!, `${bulanMundur(antara(4, 24))}-15`, antara(1, 4) * 8);
+// Titik acak di sekitar Yogyakarta, bukan alamat sungguhan; tiga pegawai sengaja dibiarkan kosong.
+orang.slice(3).forEach((o, i) => db.run("INSERT INTO alamat (pegawai_id, alamat, lat, lng) VALUES (?,?,?,?)", o.id, `Alamat contoh ${i + 1} (DEMO)`, -7.86 + ((i * 37) % 17) / 100, 110.29 + ((i * 53) % 19) / 100));
 for (let mundur = 3; mundur >= 0; mundur--) {
   const bulan = bulanMundur(mundur);
   const { id } = db.run("INSERT INTO periode (bulan) VALUES (?)", bulan);

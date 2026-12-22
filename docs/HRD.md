@@ -75,6 +75,16 @@ Semua angka di bawah adalah **nilai awal usulan**, bukan ketentuan resmi fakulta
   keluar dari jendela 36 bulan), batas keterlambatan per bulan, kenaikan nilai yang dibutuhkan, dan jenis pelatihan per kategori staf.
 - Urutannya menurut pengaruh ke skor total. Pendidikan formal selalu terakhir dan tidak masuk proyeksi.
 
+## Peta alamat pegawai
+
+- Menu **Peta** hanya untuk admin dan pimpinan. Pegawai mengisi alamatnya sendiri dari Beranda; admin dapat mengisikannya. Kepala sub unit dan
+  rekan kerja tidak dapat melihat alamat.
+- Titik rumah ditandai dengan mengetuk peta, menempel koordinat, atau memakai lokasi perangkat (memerlukan HTTPS). Alamat tidak dikirim ke layanan
+  pencari koordinat.
+- Gambar peta diambil peramban dari `tile.openstreetmap.org`. Layanan itu melihat alamat IP pengguna dan wilayah peta yang dibuka, bukan nama atau
+  alamat pegawai. Server gratis ini hanya untuk pemakaian ringan.
+- Beri tahu pegawai tujuan pengumpulan alamatnya. Mengosongkan alamat akan menghapusnya dari basis data.
+
 ## Foto pegawai
 
 Diunggah oleh pegawai sendiri atau admin. Foto dipotong persegi 480 px di peramban, data lokasi terhapus, lalu disimpan di basis data.

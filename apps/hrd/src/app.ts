@@ -20,6 +20,8 @@ const PegawaiBody = z.object({
   nip: teks(50), nama: teks(), kategoriId: Id, subUnitId: Id.nullable(), pendidikan: z.enum(PENDIDIKAN),
   jurusan: z.string().trim().max(150).default(""), peran: z.enum(["admin", "pimpinan", "pegawai"]), dinilai: z.boolean(), aktif: z.boolean(),
 });
+const AlamatBody = z.object({ alamat: z.string().trim().max(300), lat: z.number().min(-90).max(90).nullable(), lng: z.number().min(-180).max(180).nullable() }).strict()
+  .refine((a) => (a.lat === null) === (a.lng === null), "Titik lokasi tidak lengkap").refine((a) => a.alamat || a.lat === null, "Isi alamat untuk titik lokasi ini");
 const SubUnitBody = z.object({ nama: teks(), lokasi: z.string().trim().max(150).default(""), kepalaId: Id.nullable(), minimum: perKunci(KEYS, persen) });
 const SettingsBody = z.object({
   bobot: perKunci(KEYS, persen).refine((b) => Math.abs(KEYS.reduce((a, k) => a + b[k], 0) - 100) < 1e-6, "Jumlah bobot harus 100"),
@@ -41,7 +43,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
   await app.register(rateLimit, { max: 3000, timeWindow: "1 minute" });
   app.addHook("onSend", async (req, reply) => {
     reply.headers({
-      "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "content-security-policy": "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
       "x-content-type-options": "nosniff", "referrer-policy": "same-origin",
       // Alamat foto memuat nomor versi, jadi aman disimpan di peramban pengguna.
       "cache-control": req.url.startsWith("/api/foto/") && reply.statusCode === 200 ? "private, max-age=86400" : req.url.startsWith("/api/") ? "no-store" : "no-cache",
@@ -67,6 +69,11 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
   }
   const huruf = readFileSync(createRequire(import.meta.url).resolve("@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2"));
   app.get("/huruf.woff2", { config: { publik: true } }, async (_req, reply) => reply.type("font/woff2").send(huruf));
+  const paket = createRequire(import.meta.url);
+  for (const [url, file, type] of [["/leaflet.js", "leaflet-src.esm.js", "text/javascript"], ["/leaflet.css", "leaflet.css", "text/css"]] as const) {
+    const isi = readFileSync(paket.resolve(`leaflet/dist/${file}`));
+    app.get(url, { config: { publik: true } }, async (_req, reply) => reply.type(`${type}; charset=utf-8`).send(isi));
+  }
   app.get("/healthz", { config: { publik: true } }, async () => ({ ok: true }));
 
   // ------------------------------------------------------------ kewenangan
@@ -203,6 +210,25 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     const { kategori, pendidikan } = p as unknown as { kategori: string; pendidikan: Pendidikan };
     const target = final ? susunRencana({ bulan: final.periode.bulan, komponen: final.komponen, total: final.total, lengkap: final.lengkap, kategori, pendidikan, pelatihan, kehadiran: hadir ?? null }, db.settings()) : null;
     return { pegawai: rapikan(p), riwayat, pelatihan, target };
+  });
+  // Alamat rumah: dilihat pemiliknya, admin, dan pimpinan; diubah pemiliknya dan admin. Kepala sub unit tidak termasuk.
+  app.get("/api/peta", { config: { peran: ["admin", "pimpinan"] } }, async () => db.all(
+    `SELECT p.id, p.nama, k.nama AS kategori, u.nama AS subUnit, a.alamat, a.lat, a.lng FROM pegawai p JOIN kategori k ON k.id = p.kategori_id
+     LEFT JOIN sub_unit u ON u.id = p.sub_unit_id LEFT JOIN alamat a ON a.pegawai_id = p.id WHERE p.aktif = 1 ORDER BY p.nama`));
+  app.get<{ Params: { id: string } }>("/api/alamat/:id", async (req) => {
+    const id = Id.parse(req.params.id);
+    if (id !== req.saya.id && !melihatSemua(req.saya)) throw new HttpError(403, "Alamat ini tidak dapat Anda lihat");
+    return db.get("SELECT alamat, lat, lng FROM alamat WHERE pegawai_id = ?", id) ?? { alamat: "", lat: null, lng: null };
+  });
+  app.put<{ Params: { id: string } }>("/api/alamat/:id", async (req) => {
+    const id = Id.parse(req.params.id);
+    if (id !== req.saya.id && req.saya.peran !== "admin") throw new HttpError(403, "Anda hanya dapat mengubah alamat Anda sendiri");
+    if (!db.get("SELECT 1 FROM pegawai WHERE id = ?", id)) throw new HttpError(404, "Pegawai tidak ditemukan");
+    const b = AlamatBody.parse(req.body);
+    if (b.alamat) db.run("INSERT INTO alamat (pegawai_id, alamat, lat, lng) VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET alamat = excluded.alamat, lat = excluded.lat, lng = excluded.lng", id, b.alamat, b.lat, b.lng);
+    else db.run("DELETE FROM alamat WHERE pegawai_id = ?", id);
+    db.audit(req.saya.id, b.alamat ? "alamat.ubah" : "alamat.hapus", `#${id}`); // isi alamat sengaja tidak dicatat
+    return { ok: true };
   });
   const bolehFoto = (s: Saya, id: number) => {
     if (id !== s.id && s.peran !== "admin") throw new HttpError(403, "Anda hanya dapat mengubah foto Anda sendiri");

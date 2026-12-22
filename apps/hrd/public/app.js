@@ -20,6 +20,7 @@ const JALUR = {
   beranda: "M3 9l7-6 7 6v8h-5v-5H8v5H3z", penilaian: "M6 4H4v13h12V4h-2M7 2.5h6v3H7zM7 11l2 2 4-4", leaderboard: "M3 17v-6h4.5v6M7.5 17V4h5v13M12.5 17V8H17v9M2 17h16", rekap: "M3 4h14v12H3zM3 8.5h14M8 8.5V16",
   pegawai: "M8 9.5a3 3 0 100-6 3 3 0 000 6zM2.5 17c0-3 2.5-5 5.5-5s5.5 2 5.5 5M13 3.800a3 3 0 010 5.400M15 12.5c1.600.8 2.5 2.400 2.5 4.5", subunit: "M4 17V3h8v14M12 8h4v9M2 17h16M7 6.5h2M7 10h2M7 13.5h2",
   keterlambatan: "M10 17.5a7.5 7.5 0 100-15 7.5 7.5 0 000 15zM10 6v4.5l3 1.800", periode: "M3 5h14v12H3zM3 9h14M7 2.5V6M13 2.5V6", pengaturan: "M3 6h7M14 6h3M12 4v4M3 14h3M10 14h7M8 12v4", menu: "M3 5h14M3 10h14M3 15h14", kunci: "M5 9h10v8H5zM7 9V6.5a3 3 0 016 0V9", keluar: "M8 3H4v14h4M8 10h9M13.5 6.5L17 10l-3.5 3.5",
+  peta: "M10 18s6-5.5 6-10A6 6 0 004 8c0 4.5 6 10 6 10zM10 10a2 2 0 100-4 2 2 0 000 4z",
   cek: "M4 10.5l4 4 8-9", silang: "M5 5l10 10M15 5L5 15", naik: "M10 16V4M5 9l5-5 5 5", turun: "M10 4v12M5 11l5 5 5-5" };
 function ikon(nama) {
   const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
@@ -165,7 +166,60 @@ const PENDEK = { formal: "Formal", nonformal: "Nonformal", komunikasi: "Komunika
 const batang = (persen) => h("div", { class: "meter" }, h("i", { gaya: { width: `${persen}%` } }));
 const kekurangan = (r) => r.komponen.filter((k) => k.memenuhi === false);
 
-const KELOLA = ["pegawai", "subunit", "keterlambatan", "periode", "pengaturan"];
+const KELOLA = ["pegawai", "peta", "subunit", "keterlambatan", "periode", "pengaturan"];
+const PUSAT = [-7.7956, 110.3695]; // Yogyakarta: tampilan awal sebelum ada titik
+/** Menyiapkan peta setelah wadahnya tampil, dan membersihkannya saat halaman ditinggalkan. */
+function buatPeta(wadah, siap) {
+  let peta;
+  const amati = new ResizeObserver(async () => {
+    if (!wadah.isConnected) { amati.disconnect(); peta?.remove(); peta = null; return; }
+    if (peta) return peta.invalidateSize();
+    if (peta === null || !wadah.clientWidth) return;
+    peta = null;
+    try {
+      const L = await import("/leaflet.js");
+      if (!wadah.isConnected) return;
+      peta = L.map(wadah, { attributionControl: true }).setView(PUSAT, 11);
+      peta.attributionControl.setPrefix(false);
+      let gagal = false;
+      // Hanya alamat situs ini (tanpa halaman) yang dikirim sebagai perujuk, sesuai syarat pemakaian OpenStreetMap.
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, referrerPolicy: "origin", attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Kontributor OpenStreetMap</a>' })
+        .on("tileerror", () => { if (!gagal) { gagal = true; toast("Gambar peta tidak dapat dimuat. Periksa sambungan internet.", true); } }).addTo(peta);
+      siap(L, peta);
+    } catch { toast("Peta tidak dapat dibuka. Muat ulang halaman ini.", true); }
+  });
+  amati.observe(wadah);
+}
+const penanda = (L, p) => L.marker([p.lat, p.lng], { title: p.nama, alt: p.nama, icon: L.divIcon({ className: "pin", html: foto(p.id, p.nama), iconSize: [44, 44], iconAnchor: [22, 50], popupAnchor: [0, -48] }) });
+async function formAlamat(p) {
+  const awal = await api("GET", `/api/alamat/${p.id}`), wadah = h("div", { class: "peta kecil", role: "region", "aria-label": "Peta untuk menandai rumah" });
+  let taruh = () => {};
+  const baca = (t) => { const m = t.trim().match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/); return m && Math.abs(m[1]) <= 90 && Math.abs(m[2]) <= 180 ? [Number(m[1]), Number(m[2])] : null; };
+  const tulis = (lat, lng) => { titik.value = `${lat.toFixed(6)}, ${lng.toFixed(6)}`; taruh(lat, lng); };
+  const lTitik = isian("Koordinat", "titik", { value: awal.lat === null ? "" : `${awal.lat}, ${awal.lng}`, placeholder: "-7.795600, 110.369500", autocomplete: "off", oninput: () => { const t = baca(titik.value); if (t) taruh(...t, true); } }, "Terisi saat Anda mengetuk peta. Bisa juga ditempel dari Google Maps.");
+  const titik = lTitik.querySelector("input");
+  const d = h("dialog", { "aria-labelledby": "judul-alamat" }, h("h2", { id: "judul-alamat" }, `Alamat ${p.nama}`), h("p", { class: "redup" }, "Hanya terlihat oleh pemiliknya, admin HRD, dan pimpinan."),
+    h("form", { onsubmit: aksi(async (e) => {
+      const m = medan(e.target), t = m.titik.trim() ? baca(m.titik) : [null, null];
+      if (!t) throw new Error("Koordinat belum benar. Contoh: -7.795600, 110.369500");
+      await api("PUT", `/api/alamat/${p.id}`, { alamat: m.alamat, lat: t[0], lng: t[1] });
+      d.close(); toast(m.alamat.trim() ? "Alamat tersimpan" : "Alamat dihapus"); tampil();
+    }) }, h("label", {}, "Alamat rumah", h("textarea", { name: "alamat", rows: 2, maxlength: 300, value: awal.alamat })), h("p", { class: "redup" }, "Ketuk letak rumah pada peta. Penandanya bisa digeser."), wadah, lTitik,
+      p.id === saya.id && navigator.geolocation && h("button", { type: "button", onclick: () => navigator.geolocation.getCurrentPosition((x) => tulis(x.coords.latitude, x.coords.longitude), () => toast("Lokasi tidak dapat dibaca. Izinkan akses lokasi atau ketuk peta.", true), { enableHighAccuracy: true, timeout: 15000 }) }, "Pakai lokasi saya sekarang"),
+      h("div", { class: "baris" }, h("button", { class: "utama" }, "Simpan alamat"), h("button", { type: "button", onclick: () => d.close() }, "Batal"))));
+  d.addEventListener("close", () => d.remove());
+  document.body.append(d); d.showModal();
+  buatPeta(wadah, (L, peta) => {
+    let m;
+    taruh = (lat, lng, pusatkan) => {
+      if (m) m.setLatLng([lat, lng]); else m = penanda(L, { ...p, lat, lng }).addTo(peta).on("dragend", () => { const x = m.getLatLng(); tulis(x.lat, x.lng); });
+      m.dragging.enable();
+      if (pusatkan || !peta.getBounds().contains([lat, lng])) peta.setView([lat, lng], Math.max(peta.getZoom(), 16));
+    };
+    peta.on("click", (e) => { const x = e.latlng.wrap(); tulis(x.lat, x.lng); });
+    const t = baca(titik.value); if (t) taruh(...t, true);
+  });
+}
 /** Panduan admin pada pemakaian pertama, sampai periode pertama dibuka. */
 async function langkahAwal() {
   const pegawai = (await api("GET", "/api/pegawai")).filter((p) => p.dinilai && p.aktif).length;
@@ -296,6 +350,11 @@ const halaman = {
           catatan("Catatan atasan", dipilih.catatanAtasan), catatan("Catatan rekan sejawat (tanpa nama)", dipilih.catatan)]),
         h("div", { class: "p-tengah" }, h("section", { class: "kartu" }, h("h2", {}, "Peta kompetensi"), radar(k)))), kartuTarget(t));
     } else isi.push(h("div", { class: "papan" }, potret, akordeon([data]), h("div", { class: "kartu p-tengah" }, "Skor akan tampil setelah periode penilaian ditutup.")));
+    if (g.id === saya.id || lihatSemua()) {
+      const a = await api("GET", `/api/alamat/${g.id}`);
+      isi.push(h("section", { class: "kartu" }, h("h2", {}, "Alamat rumah"), h("p", {}, a.alamat || "Belum diisi.", a.alamat && a.lat === null && " Letaknya belum ditandai di peta."), h("p", { class: "redup" }, "Hanya terlihat oleh pemiliknya, admin HRD, dan pimpinan."),
+        (g.id === saya.id || admin()) && h("button", { type: "button", onclick: aksi(() => formAlamat(g)) }, a.alamat ? "Ubah alamat" : "Isi alamat")));
+    }
     isi.push(h("div", { class: "kartu" }, h("h2", {}, "Pendidikan nonformal (pelatihan, kursus, sertifikasi)"),
       admin() && h("form", { class: "baris", onsubmit: aksi(async (e) => { const m = medan(e.target); await api("POST", `/api/pegawai/${g.id}/pelatihan`, { ...m, jp: Number(m.jp) }); toast("Pelatihan ditambahkan"); tampil(); }) },
         isian("Nama pelatihan", "nama", { required: true, maxlength: 200 }), isian("Penyelenggara", "penyelenggara", { maxlength: 150 }), isian("Tanggal selesai", "tanggal", { type: "date", required: true }), isian("Jam pelajaran (JP)", "jp", { type: "number", min: 1, max: 5000, required: true }), h("button", { class: "utama" }, "Tambah")),
@@ -311,6 +370,34 @@ const halaman = {
       h("td", {}, !p.aktif ? lencana("Nonaktif") : p.peran !== "pegawai" ? lencana(p.peran === "admin" ? "Admin HRD" : "Pimpinan", "ok") : p.dinilai ? "Aktif" : "Tidak dinilai"), admin() && h("td", {}, h("button", { onclick: () => formPegawai(p) }, "Ubah")))), "Tidak ada pegawai yang cocok."));
     gambar();
     return [h("h1", {}, "Pegawai"), h("div", { class: "baris" }, isian("Cari", "cari", { type: "search", oninput: (e) => gambar(e.target.value) }), admin() && h("button", { class: "utama", onclick: () => formPegawai() }, "Tambah pegawai")), h("div", { class: "kartu" }, wadah)];
+  },
+
+  async peta() {
+    const semua = await api("GET", "/api/peta"), bertitik = semua.filter((p) => p.lat !== null).length;
+    const wadah = h("div", { class: "peta", role: "region", "aria-label": "Peta alamat pegawai" }), daftar = h("ul", { class: "orang daftar-peta" }), jumlah = h("p", { class: "redup", role: "status" });
+    const pin = new Map(); let L, peta;
+    const cari = isian("Cari", "cari", { type: "search", oninput: () => saring() }), unit = pilih("Sub unit", "unit", [["", "Semua"], ...acuan.subUnit.map((u) => [u.nama, u.nama])], "", { onchange: () => saring() }), status = pilih("Titik lokasi", "status", [["", "Semua"], ["ada", "Sudah ditandai"], ["belum", "Belum ditandai"]], "", { onchange: () => saring() });
+    const isi = (x) => x.querySelector("input, select").value;
+    const tunjuk = (p) => { peta.setView([p.lat, p.lng], Math.max(peta.getZoom(), 15)); pin.get(p.id).openPopup(); wadah.scrollIntoView({ block: "nearest" }); };
+    function saring() {
+      const q = isi(cari).toLowerCase(), hasil = semua.filter((p) => `${p.nama} ${p.kategori} ${p.alamat ?? ""}`.toLowerCase().includes(q) && (!isi(unit) || p.subUnit === isi(unit)) && (!isi(status) || (p.lat !== null) === (isi(status) === "ada")));
+      jumlah.textContent = `${hasil.length} pegawai, ${hasil.filter((p) => p.lat !== null).length} tampil di peta.`;
+      daftar.replaceChildren(...hasil.map((p) => h("li", {}, foto(p.id, p.nama), h("div", {}, p.lat !== null ? h("button", { class: "tautan", type: "button", onclick: () => peta && tunjuk(p) }, p.nama) : h("b", {}, p.nama), h("div", { class: "redup" }, p.alamat || "Alamat belum diisi", p.alamat && p.lat === null && " (belum ditandai)")), admin() && h("button", { type: "button", "aria-label": `Ubah alamat ${p.nama}`, onclick: aksi(() => formAlamat(p)) }, p.alamat ? "Ubah" : "Isi"))));
+      if (!hasil.length) daftar.append(h("li", { class: "redup" }, "Tidak ada pegawai yang cocok."));
+      if (!peta) return;
+      const tampak = new Set(hasil.map((p) => p.id));
+      for (const [id, m] of pin) if (tampak.has(id)) m.addTo(peta); else m.remove();
+      const t = hasil.filter((p) => p.lat !== null).map((p) => [p.lat, p.lng]);
+      if (t.length) peta.fitBounds(t, { padding: [50, 50], paddingTopLeft: [50, 70], maxZoom: 15 });
+    }
+    buatPeta(wadah, (l, x) => {
+      L = l; peta = x;
+      for (const p of semua) if (p.lat !== null) pin.set(p.id, penanda(L, p).bindPopup(h("div", {}, h("b", {}, p.nama), h("div", {}, `${p.kategori}, ${p.subUnit ?? "tanpa sub unit"}`), h("p", {}, p.alamat), h("a", { href: `#/profil/${p.id}` }, "Buka profil"))));
+      saring();
+    });
+    saring();
+    return [h("h1", {}, "Peta alamat pegawai"), h("p", {}, `${bertitik} dari ${semua.length} pegawai sudah ditandai di peta. Pegawai dapat mengisi alamatnya sendiri dari Beranda.`), h("div", { class: "baris" }, cari, unit, status),
+      h("div", { class: "tata-peta" }, wadah, h("section", { class: "kartu" }, h("h2", {}, "Daftar pegawai"), jumlah, daftar))];
   },
 
   async subunit() {
@@ -426,7 +513,7 @@ async function tampil() {
   try {
     if (!saya.wajibGanti && !acuan) await segarkan();
     const [rute, arg] = saya.wajibGanti ? ["sandi"] : location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
-    const menu = saya.wajibGanti ? [] : [["beranda", "Beranda", true], ["penilaian", "Penilaian", true], ["leaderboard", "Leaderboard", true], ["rekap", "Rekap kompetensi", lihatSemua() || kepala()], ["pegawai", "Pegawai", lihatSemua()], ["subunit", "Sub unit", true], ["keterlambatan", "Keterlambatan", admin()], ["periode", "Periode", admin()], ["pengaturan", "Pengaturan", admin()]].filter((m) => m[2]);
+    const menu = saya.wajibGanti ? [] : [["beranda", "Beranda", true], ["penilaian", "Penilaian", true], ["leaderboard", "Leaderboard", true], ["rekap", "Rekap kompetensi", lihatSemua() || kepala()], ["pegawai", "Pegawai", lihatSemua()], ["peta", "Peta", lihatSemua()], ["subunit", "Sub unit", true], ["keterlambatan", "Keterlambatan", admin()], ["periode", "Periode", admin()], ["pengaturan", "Pengaturan", admin()]].filter((m) => m[2]);
     const nama = Object.hasOwn(halaman, rute) ? rute : "beranda";
     const lama = $app.querySelector("main");
     if (lama) lama.setAttribute("aria-busy", "true"); else $app.replaceChildren(h("main", { "aria-busy": "true" }, h("p", { class: "redup" }, "Memuat data…")));

@@ -11,8 +11,10 @@ let app: FastifyInstance;
 const id: Record<string, number> = {};
 type Klien = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: object) => Promise<{ status: number; body: any }>;
 
+let urutKlien = 0;
 async function masuk(nip: string, sandi = SANDI): Promise<Klien> {
-  const r = await app.inject({ method: "POST", url: "/api/masuk", payload: { nip, sandi } });
+  // Tiap klien memakai alamat IP sendiri agar pembatas percobaan masuk tidak ikut terhitung lintas uji.
+  const r = await app.inject({ method: "POST", url: "/api/masuk", payload: { nip, sandi }, remoteAddress: `10.0.0.${(urutKlien = (urutKlien % 250) + 1)}` });
   expect(r.statusCode).toBe(200);
   const cookie = `hrd_session=${r.cookies[0]!.value}`;
   const csrf = r.json().csrf as string;
@@ -136,6 +138,26 @@ describe("API HRD", () => {
     const sebelum = n();
     await admin("POST", `/api/periode/${per.id}/susun-penugasan`);
     expect(n()).toBe(sebelum);
+  });
+
+  it("alamat: hanya pemilik, admin, dan pimpinan yang melihat; hanya pemilik dan admin yang mengubah", async () => {
+    const [a, kep, dekan, admin] = await Promise.all(["a", "kepala", "dekan", "admin"].map((n) => masuk(n))) as [Klien, Klien, Klien, Klien];
+    const rumah = { alamat: "Jl. Contoh 1", lat: -7.78, lng: 110.38 }, url = `/api/alamat/${id.a}`;
+    expect((await a("PUT", url, rumah)).status).toBe(200);
+    expect((await a("GET", url)).body).toEqual(rumah);
+    expect((await kep("GET", url)).status).toBe(403);
+    expect((await kep("GET", "/api/peta")).status).toBe(403);
+    expect((await a("PUT", `/api/alamat/${id.b}`, rumah)).status).toBe(403);
+    expect((await dekan("PUT", url, rumah)).status).toBe(403);
+    expect((await a("PUT", url, { ...rumah, lng: null })).status).toBe(400);
+    expect((await a("PUT", url, { ...rumah, lat: 91 })).status).toBe(400);
+    const peta = (await dekan("GET", "/api/peta")).body;
+    expect(peta.find((x: any) => x.id === id.a)).toMatchObject(rumah);
+    expect(peta.find((x: any) => x.id === id.b).lat).toBeNull();
+    // alamat tidak bocor lewat profil yang boleh dibuka kepala sub unit
+    expect(JSON.stringify((await kep("GET", `/api/pegawai/${id.a}`)).body)).not.toContain("Jl. Contoh");
+    expect((await admin("PUT", url, { alamat: "", lat: null, lng: null })).status).toBe(200);
+    expect((await a("GET", url)).body.alamat).toBe("");
   });
 
   it("foto: hanya milik sendiri atau oleh admin, dan hanya JPEG", async () => {

@@ -122,3 +122,15 @@ code.sandi { display: block; font-size: 1.3rem; padding: .75rem; background: var
 .saran { margin: 0; padding: 0; list-style: none; } .saran li { padding: .9rem 0; border-top: 1px solid var(--track); } .saran li:last-child { padding-bottom: 0; } .saran p { margin: .3rem 0 0; max-width: 72ch; } .saran-judul { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .75rem; }
 @media (max-width: 640px) { h1 { font-size: 1.6rem; } .jumlah { padding: .8rem; grid-template-columns: 1fr; } .jumlah dd { grid-column: 1; } .bulat { display: none; } .deret-jumlah { width: 100%; } }
 .p-rinci .orang li { gap: .6rem; } .p-rinci ol.orang li::before { width: .7rem; } .pil span { white-space: nowrap; }
+
+/* Peta alamat */
+.peta { height: 640px; border-radius: 1.4rem; border: 1px solid var(--line); isolation: isolate; font: inherit; background: var(--track); } .peta.kecil { height: 280px; margin-bottom: .75rem; border-radius: 1rem; }
+.tata-peta { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); } .tata-peta > .kartu { margin: 0; } .daftar-peta { margin: 0; } .daftar-peta li { gap: .7rem; } .daftar-peta .redup { overflow-wrap: anywhere; }
+button.tautan, button.tautan:hover:not(:disabled) { display: inline; min-height: 28px; padding: 0; border: 0; background: none; text-align: left; text-decoration: underline; text-underline-offset: .2em; }
+.pin .foto { width: 44px; height: 44px; border: 3px solid var(--tua); background: var(--kuning); color: var(--ink); } .pin::after { content: ""; position: absolute; left: 16px; top: 42px; border: 6px solid transparent; border-top: 9px solid var(--tua); border-bottom: 0; } .pin:focus-visible { border-radius: 50%; }
+.leaflet-container a { color: var(--ink); } .leaflet-popup-content-wrapper { border-radius: 1rem; background: var(--surface); color: var(--ink); } .leaflet-popup-tip { background: var(--surface); } .leaflet-popup-content { font-size: .9rem; line-height: 1.5; } .leaflet-popup-content p { margin: .4rem 0; }
+@media (min-width: 900px) { .tata-peta { grid-template-columns: minmax(0, 1.9fr) minmax(300px, 1fr); } .tata-peta > .kartu { max-height: 640px; overflow-y: auto; } }
+@media (max-width: 899px) { .peta { height: 58vh; } .peta.kecil { height: 240px; } }
+@media (min-width: 1100px) and (max-width: 1240px) { .pil-menu a { padding: 0 .75rem; } }
+dialog .baris button { flex: none; }
+.leaflet-container .leaflet-control-attribution { font-size: .75rem; }

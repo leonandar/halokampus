@@ -17,6 +17,7 @@
     "@fontsource-variable/plus-jakarta-sans": "5.3.1",
     "@node-rs/argon2": "2.2.2",
     "fastify": "5.12.8",
+    "leaflet": "1.9.4",
     "tsx": "4.23.15",
     "zod": "3.25.76"
   }
