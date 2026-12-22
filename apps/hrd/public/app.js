@@ -245,7 +245,7 @@ const halaman = {
     isi.push(h("div", { class: "pembuka" },
       h("section", { class: "pengisian" }, h("h2", {}, j ? `Pengisian ${namaBulan(j.periode.bulan)}` : "Tidak ada periode berjalan"),
         admin() && h("a", { class: `tombol ${beres || !j ? "utama" : ""}`, href: "#/periode" }, j ? "Kelola periode" : "Buka periode"),
-        j ? h("div", { class: "deret-pil" }, pil("Atasan", j.atasan, "tua"), pil("Sejawat", j.sejawat, "kuning"), pil("Keterlambatan", j.keterlambatan, "arsir")) : h("p", { class: "redup" }, "Buka bulan berikutnya untuk mulai mengumpulkan penilaian."),
+        j ? h("div", { class: "deret-pil" }, pil("Atasan", j.atasan, "tua"), pil("Sejawat", j.sejawat, "aksen"), pil("Keterlambatan", j.keterlambatan, "arsir")) : h("p", { class: "redup" }, "Buka bulan berikutnya untuk mulai mengumpulkan penilaian."),
         beres && h("p", {}, "Semua data masuk. Periode siap ditutup dan diterbitkan.")),
       h("dl", { class: "deret-jumlah" }, jumlah("pegawai", "Pegawai dinilai", pegawai), jumlah("subunit", "Sub unit", acuan.subUnit.length), ada && jumlah("penilaian", "Memenuhi syarat", f.memenuhi))));
     const kartuRata = kartuTren("Rata-rata skor", tren.map((t) => ({ bulan: t.bulan, nilai: t.rata })));
@@ -255,7 +255,7 @@ const halaman = {
       h("a", { class: "tautan-foto p-foto", href: `#/profil/${juara.pegawaiId}` }, kartuFoto(juara.pegawaiId, juara.nama, `Skor tertinggi ${bulan}`, angka(juara.total, 2))),
       kartuRata,
       h("section", { class: "kartu p-cincin" }, h("h2", {}, "Ketepatan waktu"), cincin((tepat / f.lengkap) * 100, `${Math.round((tepat / f.lengkap) * 100)}%`, `${tepat} dari ${f.lengkap}`), h("p", { class: "redup tengah" }, "pegawai memenuhi syarat ketepatan waktu")),
-      h("div", { class: "p-kanan" }, h("section", { class: "kartu" }, h("h2", {}, "Syarat kompetensi"), ruas([{ label: "Memenuhi semua", nilai: f.sebaran.memenuhi, kelas: "r-kuning" }, { label: "Kurang 1–2 kompetensi", nilai: f.sebaran.sedikit, kelas: "r-tua" }, { label: "Kurang 3 atau lebih", nilai: f.sebaran.banyak, kelas: "r-abu" }])),
+      h("div", { class: "p-kanan" }, h("section", { class: "kartu" }, h("h2", {}, "Syarat kompetensi"), ruas([{ label: "Memenuhi semua", nilai: f.sebaran.memenuhi, kelas: "r-aksen" }, { label: "Kurang 1–2 kompetensi", nilai: f.sebaran.sedikit, kelas: "r-tua" }, { label: "Kurang 3 atau lebih", nilai: f.sebaran.banyak, kelas: "r-abu" }])),
         daftarGelap(`Target ${f.fokus.tahun}`, `${f.fokus.tercapai}/${f.fokus.pegawai}`, f.fokus.butir.map((b) => h("li", {}, h("div", {}, h("b", {}, labelK(b.key)), h("small", {}, `${b.jumlah} pegawai di bawah target, rata-rata kurang ${angka(b.rataSelisih)} poin`), h("p", {}, b.saran)))),
           h("p", { class: "gelap-kaki" }, `${f.fokus.tercapai} dari ${f.fokus.pegawai} pegawai mencapai semua target.${sisa(f.fokus)}`))),
       akordeon([["Peringkat teratas", h("ol", { class: "orang" }, f.teratas.map((o) => orang(o, h("b", { class: "n" }, angka(o.total, 2))))), h("a", { href: `#/leaderboard?periode=${f.periode.id}` }, "Buka leaderboard")],
@@ -343,7 +343,7 @@ const halaman = {
       isi.push(h("div", { class: "baris" }, pemilihPeriode(riwayat.map((r) => r.periode), dipilih.periode)), h("div", { class: "papan" }, potret,
         kartuTren("Skor per bulan", riwayat.filter((r) => r.lengkap).reverse().map((r) => ({ bulan: r.periode.bulan, nilai: r.total }))),
         h("section", { class: "kartu p-cincin" }, h("h2", {}, "Skor total"), cincin(dipilih.total ?? 0, angka(dipilih.total, 2), "dari 100"), h("p", { class: "tengah" }, statusPeriode(dipilih.periode), " ", !dipilih.lengkap && lencana("Data belum lengkap", "warn"))),
-        h("div", { class: "p-kanan" }, t && h("section", { class: "kartu" }, h("h2", {}, `Target ${t.tahun}`), ruas([{ label: "Tercapai", nilai: t.tercapai, kelas: "r-kuning" }, { label: "Belum tercapai", nilai: t.butir.length, kelas: "r-tua" }])),
+        h("div", { class: "p-kanan" }, t && h("section", { class: "kartu" }, h("h2", {}, `Target ${t.tahun}`), ruas([{ label: "Tercapai", nilai: t.tercapai, kelas: "r-aksen" }, { label: "Belum tercapai", nilai: t.butir.length, kelas: "r-tua" }])),
           daftarGelap("Syarat sub unit", `${lolos}/${k.length}`, k.map((x) => h("li", {}, h("div", {}, h("b", {}, labelK(x.key).replace(" (keterlambatan)", "")), h("small", { class: "n" }, x.skor === null ? `Belum ada data, minimal ${angka(x.minimum, 0)}` : `Skor ${angka(x.skor)}, minimal ${angka(x.minimum, 0)}`)),
             h("span", { class: `tanda ${x.memenuhi ? "ya" : ""}` }, x.skor === null ? "Belum ada" : x.memenuhi ? [ikon("cek"), "Memenuhi"] : [ikon("silang"), "Kurang"]))))),
         akordeon([data, dipilih.rinci && ["Asal nilai", h("p", { class: "redup" }, `${dipilih.jumlahSejawat} penilai sejawat; dihitung bila minimal ${acuan.pengaturan.minSejawat}.`), tabel(["Aspek", "#Atasan", "#Sejawat"], acuan.perilaku.map((x) => h("tr", {}, h("td", {}, PENDEK[x]), n(angka(dipilih.rinci[x].atasan)), n(angka(dipilih.rinci[x].sejawat)))))],
