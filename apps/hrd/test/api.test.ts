@@ -117,6 +117,10 @@ describe("API HRD", () => {
     expect((await k.kepala!("GET", `/api/pegawai/${id.a}`)).body.riwayat[0].rinci.teknis).toEqual({ atasan: 100, sejawat: 80 });
     expect(profil.komponen.find((x: any) => x.key === "nonformal")).toMatchObject({ skor: 0, minimum: 70, memenuhi: false });
 
+    const rencana = (await k.a!("GET", `/api/pegawai/${id.a}`)).body.target;
+    expect(rencana).toMatchObject({ tahun: 2026, sisaBulan: 7, dasarBulan: "2026-05" });
+    expect(rencana.butir[0]).toMatchObject({ key: "nonformal", target: 70, saran: expect.stringContaining("42 JP lagi") });
+
     // periode tertutup beku
     expect((await kirim("kepala", id.a!, "atasan", 1)).status).toBe(409);
     const total = lb.baris[0].total;
@@ -130,6 +134,21 @@ describe("API HRD", () => {
     const sebelum = n();
     await admin("POST", `/api/periode/${per.id}/susun-penugasan`);
     expect(n()).toBe(sebelum);
+  });
+
+  it("foto: hanya milik sendiri atau oleh admin, dan hanya JPEG", async () => {
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200)]);
+    const login = async (nip: string) => { const r = await app.inject({ method: "POST", url: "/api/masuk", payload: { nip, sandi: SANDI } }); return { cookie: `hrd_session=${r.cookies[0]!.value}`, "x-csrf-token": r.json().csrf as string }; };
+    const a = await login("a");
+    const kirim = (h: object, target: number, payload: Buffer, type = "image/jpeg") => app.inject({ method: "PUT", url: `/api/foto/${target}`, headers: { ...h, "content-type": type }, payload }).then((r) => r.statusCode);
+    expect(await kirim(a, id.a!, jpeg)).toBe(200);
+    expect(await kirim(a, id.b!, jpeg)).toBe(403);
+    expect(await kirim(await login("admin"), id.b!, jpeg)).toBe(200);
+    expect(await kirim(a, id.a!, Buffer.from("<svg onload=alert(1)>".padEnd(200)))).toBe(400);
+    expect(await kirim(a, id.a!, Buffer.alloc(400 * 1024, 0xff))).toBe(413);
+    const g = await app.inject({ url: `/api/foto/${id.a}`, headers: a });
+    expect([g.statusCode, g.headers["content-type"], g.rawPayload.equals(jpeg)]).toEqual([200, "image/jpeg", true]);
+    expect((await app.inject({ url: `/api/foto/${id.a}` })).statusCode).toBe(401);
   });
 
   it("menonaktifkan pegawai langsung memutus sesinya; admin tidak dapat mengunci diri", async () => {

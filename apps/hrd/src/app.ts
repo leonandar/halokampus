@@ -7,7 +7,8 @@ import { z, ZodError } from "zod";
 import { HttpError, hashSandi, registerAuth, sandiAcak, type Saya } from "./auth.js";
 import type { Db } from "./db.js";
 import { bukaKembali, hasilPeriode, susunPenugasan, tutupPeriode, type Hasil, type Periode } from "./periode.js";
-import { KEYS, KOMPETENSI, PENDIDIKAN, PERILAKU, peringkat } from "./scoring.js";
+import { KEYS, KOMPETENSI, PENDIDIKAN, PERILAKU, peringkat, type Pendidikan } from "./scoring.js";
+import { fokusFakultas, susunRencana } from "./target.js";
 
 const teks = (max = 150) => z.string().trim().min(1, "Wajib diisi").max(max);
 const Id = z.coerce.number().int().positive();
@@ -24,7 +25,7 @@ const SettingsBody = z.object({
   bobot: perKunci(KEYS, persen).refine((b) => Math.abs(KEYS.reduce((a, k) => a + b[k], 0) - 100) < 1e-6, "Jumlah bobot harus 100"),
   bobotAtasan: persen, penilaiSejawat: z.number().int().min(1).max(10), minSejawat: z.number().int().min(1).max(10),
   skorPendidikan: perKunci(PENDIDIKAN, persen), targetJp: z.number().positive().max(10000), jendelaBulan: z.number().int().min(1).max(120),
-  potonganPerKejadian: persen, potonganPer10Menit: persen, topLeaderboard: z.number().int().min(1).max(100),
+  potonganPerKejadian: persen, potonganPer10Menit: persen, topLeaderboard: z.number().int().min(1).max(100), targetTahunan: perKunci(KEYS, persen),
 }).strict().refine((s) => s.minSejawat <= s.penilaiSejawat, "Minimal penilai sejawat tidak boleh melebihi jumlah penilai yang ditugaskan");
 const Nilai = z.number().int().min(1).max(5);
 const PenilaianBody = z.object({ periodeId: Id, targetId: Id, jenis: z.enum(["sejawat", "atasan"]), nilai: perKunci(PERILAKU, Nilai), catatan: z.string().trim().max(1000).default("") });
@@ -37,12 +38,13 @@ const publik = (f: string) => readFileSync(new URL(`../public/${f}`, import.meta
 export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: boolean; trustProxy?: boolean } = {}) {
   const app = Fastify({ logger: opts.logger ?? false, trustProxy: opts.trustProxy ?? false, bodyLimit: 512 * 1024 });
   await app.register(cookie);
-  await app.register(rateLimit, { max: 600, timeWindow: "1 minute" });
+  await app.register(rateLimit, { max: 3000, timeWindow: "1 minute" });
   app.addHook("onSend", async (req, reply) => {
     reply.headers({
       "content-security-policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
       "x-content-type-options": "nosniff", "referrer-policy": "same-origin",
-      "cache-control": req.url.startsWith("/api/") ? "no-store" : "no-cache",
+      // Alamat foto memuat nomor versi, jadi aman disimpan di peramban pengguna.
+      "cache-control": req.url.startsWith("/api/foto/") && reply.statusCode === 200 ? "private, max-age=86400" : req.url.startsWith("/api/") ? "no-store" : "no-cache",
     });
   });
   app.setErrorHandler((err: Error & { status?: number; statusCode?: number; errcode?: number }, req, reply) => {
@@ -57,6 +59,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     req.log.error(err);
     return reply.code(500).send({ pesan: "Terjadi kesalahan di server" });
   });
+  app.addContentTypeParser("image/jpeg", { parseAs: "buffer", bodyLimit: 300 * 1024 }, (_req, body, done) => done(null, body));
   await registerAuth(app, db, opts.cookieSecure ?? false);
 
   for (const [url, file, type] of [["/", "index.html", "text/html"], ["/app.js", "app.js", "text/javascript"], ["/style.css", "style.css", "text/css"]] as const) {
@@ -96,6 +99,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
               (SELECT COUNT(*) FROM pegawai x WHERE x.sub_unit_id = u.id AND x.aktif = 1) AS jumlah
        FROM sub_unit u LEFT JOIN pegawai p ON p.id = u.kepala_id ORDER BY u.nama`).map((u) => ({ ...u, minimum: JSON.parse(u.minimum) })),
     periode: db.all("SELECT id, bulan, status FROM periode ORDER BY bulan DESC"),
+    foto: Object.fromEntries(db.all<{ id: number; versi: number }>("SELECT pegawai_id AS id, versi FROM foto").map((x) => [x.id, x.versi])),
     pengaturan: db.settings(), unitDipimpin: unitDipimpin(req.saya),
   }));
   app.post("/api/kategori", ADMIN, async (req) => {
@@ -193,7 +197,37 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
         : [];
       return [{ periode: per, ...umum, catatanAtasan, rinci: !diriSendiri && per.status === "tutup" ? rinci : null, catatan }];
     });
-    return { pegawai: rapikan(p), riwayat, pelatihan: db.all("SELECT id, nama, penyelenggara, tanggal, jp FROM pelatihan WHERE pegawai_id = ? ORDER BY tanggal DESC", id) };
+    const pelatihan = db.all<{ id: number; tanggal: string; jp: number }>("SELECT id, nama, penyelenggara, tanggal, jp FROM pelatihan WHERE pegawai_id = ? ORDER BY tanggal DESC", id);
+    const final = riwayat.find((r) => r.periode.status === "tutup");
+    const hadir = final && db.get<{ kaliTerlambat: number; totalMenit: number }>("SELECT kali_terlambat AS kaliTerlambat, total_menit AS totalMenit FROM kehadiran WHERE periode_id = ? AND pegawai_id = ?", final.periode.id, id);
+    const { kategori, pendidikan } = p as unknown as { kategori: string; pendidikan: Pendidikan };
+    const target = final ? susunRencana({ bulan: final.periode.bulan, komponen: final.komponen, total: final.total, lengkap: final.lengkap, kategori, pendidikan, pelatihan, kehadiran: hadir ?? null }, db.settings()) : null;
+    return { pegawai: rapikan(p), riwayat, pelatihan, target };
+  });
+  const bolehFoto = (s: Saya, id: number) => {
+    if (id !== s.id && s.peran !== "admin") throw new HttpError(403, "Anda hanya dapat mengubah foto Anda sendiri");
+    if (!db.get("SELECT 1 FROM pegawai WHERE id = ?", id)) throw new HttpError(404, "Pegawai tidak ditemukan");
+  };
+  app.get<{ Params: { id: string } }>("/api/foto/:id", async (req, reply) => {
+    const x = db.get<{ data: Uint8Array }>("SELECT data FROM foto WHERE pegawai_id = ?", Id.parse(req.params.id));
+    if (!x) throw new HttpError(404, "Foto belum ada");
+    return reply.type("image/jpeg").send(Buffer.from(x.data));
+  });
+  app.put<{ Params: { id: string } }>("/api/foto/:id", async (req) => {
+    const id = Id.parse(req.params.id);
+    bolehFoto(req.saya, id);
+    const b = req.body;
+    if (!Buffer.isBuffer(b) || b.length < 100 || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) throw new HttpError(400, "Berkas foto harus JPEG");
+    db.run("INSERT INTO foto (pegawai_id, versi, data) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET versi = excluded.versi, data = excluded.data", id, Date.now(), b);
+    db.audit(req.saya.id, "foto.ubah", `#${id}`);
+    return { ok: true };
+  });
+  app.delete<{ Params: { id: string } }>("/api/foto/:id", async (req) => {
+    const id = Id.parse(req.params.id);
+    bolehFoto(req.saya, id);
+    db.run("DELETE FROM foto WHERE pegawai_id = ?", id);
+    db.audit(req.saya.id, "foto.hapus", `#${id}`);
+    return { ok: true };
   });
   app.post<{ Params: { id: string } }>("/api/pegawai/:id/pelatihan", ADMIN, async (req) => {
     const id = Id.parse(req.params.id);
@@ -326,6 +360,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
       final: akhir ? {
         periode: akhir.p, lengkap: lengkap.length, jumlah: akhir.h.length, memenuhi: lengkap.filter((h) => !kurang(h).length).length,
         kompetensi: KEYS.map((key) => ({ key, memenuhi: lengkap.filter((h) => h.komponen.find((k) => k.key === key)!.memenuhi).length })),
+        fokus: fokusFakultas(akhir.p.bulan, lengkap.map((h) => h.komponen), db.settings()),
         unit, teratas: peringkat(lengkap.map((h) => ({ pegawaiId: h.pegawaiId, nama: h.nama, subUnit: h.subUnit, total: h.total! }))).slice(0, 5),
         perhatian: lengkap.map((h) => ({ pegawaiId: h.pegawaiId, nama: h.nama, subUnit: h.subUnit, total: h.total!, kurang: kurang(h) })).filter((h) => h.kurang.length).sort((a, b) => b.kurang.length - a.kurang.length || a.total - b.total).slice(0, 5),
       } : null,

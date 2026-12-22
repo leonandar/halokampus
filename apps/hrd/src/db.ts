@@ -59,6 +59,9 @@ const MIGRATIONS = [
     id INTEGER PRIMARY KEY, waktu INTEGER NOT NULL, pelaku_id INTEGER, aksi TEXT NOT NULL, rincian TEXT NOT NULL DEFAULT ''
   );
   `,
+  `
+  CREATE TABLE foto (pegawai_id INTEGER PRIMARY KEY REFERENCES pegawai(id) ON DELETE CASCADE, versi INTEGER NOT NULL, data BLOB NOT NULL);
+  `,
 ];
 
 export const KATEGORI_AWAL = ["Keamanan", "Parkir", "Staf Akademik", "Penjaga Gedung", "Keuangan", "Driver", "Laboran", "Lainnya"];
@@ -91,7 +94,8 @@ export class Db {
     this.raw.exec("BEGIN IMMEDIATE");
     try { const r = fn(); this.raw.exec("COMMIT"); return r; } catch (e) { this.raw.exec("ROLLBACK"); throw e; }
   }
-  settings(): Settings { return JSON.parse(this.get<{ data: string }>("SELECT data FROM pengaturan WHERE id = 1")!.data); }
+  /** Pengaturan yang ditambahkan di versi baru memakai nilai awal sampai admin menyimpannya. */
+  settings(): Settings { return { ...DEFAULT_SETTINGS, ...(JSON.parse(this.get<{ data: string }>("SELECT data FROM pengaturan WHERE id = 1")!.data) as Partial<Settings>) }; }
   audit(pelaku: number | null, aksi: string, rincian = "") {
     this.run("INSERT INTO audit (waktu, pelaku_id, aksi, rincian) VALUES (?, ?, ?, ?)", Date.now(), pelaku, aksi, rincian);
   }

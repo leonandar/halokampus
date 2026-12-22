@@ -66,6 +66,20 @@ Semua angka di bawah adalah **nilai awal usulan**, bukan ketentuan resmi fakulta
 - Nilai sejawat dihitung bila ada minimal 2 penilai. Bila hanya salah satu sumber (atasan atau sejawat) tersedia, sumber itu dipakai penuh.
 - Skor sama mendapat peringkat sama. Periode tertutup tidak berubah meski bobot atau syarat diubah.
 
+## Target tahunan dan saran
+
+- Target awal (usulan, ubah di Pengaturan): nonformal 70, komunikasi 80, teknis 80, IT 70, kerja sama 80, ketepatan waktu 90. Formal mengikuti
+  syarat sub unit. Target pegawai tidak pernah lebih rendah daripada syarat sub unitnya.
+- Dasarnya hasil final terakhir. Hasil Desember dipakai untuk target tahun berikutnya.
+- Saran disusun dengan aturan tetap di `apps/hrd/src/target.ts`, tanpa AI: kekurangan JP sampai akhir tahun (termasuk pelatihan yang akan
+  keluar dari jendela 36 bulan), batas keterlambatan per bulan, kenaikan nilai yang dibutuhkan, dan jenis pelatihan per kategori staf.
+- Urutannya menurut pengaruh ke skor total. Pendidikan formal selalu terakhir dan tidak masuk proyeksi.
+
+## Foto pegawai
+
+Diunggah oleh pegawai sendiri atau admin. Foto dipotong persegi 480 px di peramban, data lokasi terhapus, lalu disimpan di basis data.
+Semua pegawai yang sudah masuk dapat melihatnya.
+
 ## Penilaian sejawat
 
 - Tiap pegawai dinilai 3 rekan, diutamakan satu sub unit, lalu satu kategori, lalu pegawai lain. Beban penilai diratakan.
