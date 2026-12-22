@@ -1,6 +1,7 @@
 // Antarmuka HRD tanpa proses build. Semua teks masuk lewat textContent, sehingga data tidak pernah ditafsirkan sebagai HTML.
 const $app = document.getElementById("app");
 let saya = null, acuan = null, urutan = 0;
+let kotor = false, alamat = location.hash; // isian tabel yang belum disimpan, dan halaman tempatnya berada
 
 function h(tag, props, ...anak) {
   const el = document.createElement(tag);
@@ -14,6 +15,12 @@ function h(tag, props, ...anak) {
   el.append(...anak.flat(Infinity).filter((a) => a !== null && a !== undefined && a !== false));
   if (tag === "select" && props?.value !== undefined && props.value !== null) el.value = props.value;
   return el;
+}
+const JALUR = { cek: "M4 10.5l4 4 8-9", silang: "M5 5l10 10M15 5L5 15", naik: "M10 16V4M5 9l5-5 5 5", turun: "M10 4v12M5 11l5 5 5-5" };
+function ikon(nama) {
+  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path");
+  svg.setAttribute("viewBox", "0 0 20 20"); svg.setAttribute("class", "ikon"); svg.setAttribute("aria-hidden", "true"); p.setAttribute("d", JALUR[nama]);
+  svg.append(p); return svg;
 }
 let waktuToast;
 function toast(pesan, buruk) {
@@ -41,12 +48,12 @@ const aksi = (fn) => async (e) => {
 const angka = (n, d = 1) => (n === null || n === undefined ? "–" : n.toLocaleString("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const namaBulan = (b) => new Date(`${b}-01T00:00:00`).toLocaleDateString("id-ID", { month: "long", year: "numeric" });
 const labelK = (k) => acuan.kompetensi.find((x) => x.key === k).label;
-const lencana = (t, j = "") => h("span", { class: `lencana ${j}` }, t);
+const lencana = (t, j = "", i) => h("span", { class: `lencana ${j}` }, i && ikon(i), t);
 const isian = (label, name, p = {}, bantuan) => h("label", {}, label, bantuan && h("small", {}, bantuan), h("input", { name, ...p }));
 const pilih = (label, name, opsi, value, p = {}) => h("label", {}, label, h("select", { name, ...p, value: String(value ?? "") }, opsi.map(([v, t]) => h("option", { value: v }, t))));
 const cek = (label, name, checked) => h("label", { class: "cek" }, h("input", { type: "checkbox", name, checked }), label);
 const tabel = (kepala, isi, kosong = "Belum ada data.") => isi.length
-  ? h("div", { class: "gulir", tabindex: "0" }, h("table", {}, h("thead", {}, h("tr", {}, kepala.map((k) => h("th", { scope: "col", class: k.startsWith("#") && "n" }, k.replace(/^#/, ""))))), h("tbody", {}, isi)))
+  ? h("div", { class: "gulir", tabindex: "0", role: "region", "aria-label": "Tabel, dapat digeser" }, h("table", {}, h("thead", {}, h("tr", {}, kepala.map((k) => h("th", { scope: "col", class: { "#": "n", "~": "lebar" }[k[0]] }, k.replace(/^[#~]/, ""))))), h("tbody", {}, isi)))
   : h("p", { class: "redup" }, kosong);
 const n = (v) => h("td", { class: "n" }, v);
 const medan = (form) => Object.fromEntries(new FormData(form));
@@ -54,6 +61,12 @@ function dialog(judul, ...isi) {
   const d = h("dialog", { "aria-label": judul, onclose: () => d.remove() }, h("h2", {}, judul), isi);
   document.body.append(d); d.showModal(); return d;
 }
+/** Pengganti confirm(): tombol menyebut tindakannya. Mengembalikan true bila disetujui. */
+const yakin = (judul, isi, tombol, bahaya) => new Promise((ok) => {
+  let setuju = false;
+  const d = dialog(judul, h("p", {}, isi), h("div", { class: "baris" }, h("button", { class: bahaya ? "bahaya" : "utama", onclick: () => { setuju = true; d.close(); } }, tombol), h("button", { onclick: () => d.close() }, "Batal")));
+  d.addEventListener("close", () => ok(setuju));
+});
 const tutupTombol = () => h("button", { type: "button", onclick: (e) => e.target.closest("dialog").close() }, "Batal");
 const segarkan = async () => { acuan = await api("GET", "/api/acuan"); };
 const admin = () => saya.peran === "admin", lihatSemua = () => saya.peran !== "pegawai", kepala = () => acuan.unitDipimpin.length > 0;
@@ -61,7 +74,7 @@ const statusPeriode = (p) => (p.status === "buka" ? lencana("Sementara (periode 
 const kosongPeriode = () => h("div", { class: "kartu" }, h("p", {}, admin() ? "Belum ada periode. Buka bulan penilaian pertama di menu Periode." : "Belum ada periode yang dapat ditampilkan."));
 const parameter = () => new URLSearchParams(location.hash.split("?")[1] ?? "");
 function pemilihPeriode(daftar, terpilih) {
-  return pilih("Bulan", "periode", daftar.map((p) => [String(p.id), `${namaBulan(p.bulan)}${p.status === "buka" ? " (berjalan)" : ""}`]), terpilih.id, { onchange: (e) => ubahParameter("periode", e.target.value) });
+  return pilih("Bulan", "periode", daftar.map((p) => [String(p.id), `${namaBulan(p.bulan)}${p.status === "buka" ? " (berjalan)" : ""}`]), terpilih.id, { onchange: (e) => { const v = e.target.value; if (kotor) e.target.value = String(terpilih.id); ubahParameter("periode", v); } });
 }
 function ubahParameter(k, v) { const q = parameter(); v ? q.set(k, v) : q.delete(k); location.hash = `${location.hash.split("?")[0]}?${q}`; }
 
@@ -71,9 +84,18 @@ function kompetensi(r) {
     h("span", {}, labelK(k.key)),
     h("div", { class: "meter" }, h("i", { gaya: { width: `${k.skor ?? 0}%` } }), k.minimum > 0 && h("b", { gaya: { left: `${k.minimum}%` } })),
     h("span", { class: "n" }, angka(k.skor)),
-    k.memenuhi === null ? lencana("Belum ada") : k.minimum === 0 ? lencana("Tanpa syarat") : k.memenuhi ? lencana("✓ Memenuhi", "ok") : lencana(`✗ Min ${k.minimum}`, "bad")));
+    k.memenuhi === null ? lencana("Belum ada") : k.minimum === 0 ? lencana("Tanpa syarat") : k.memenuhi ? lencana("Memenuhi", "ok", "cek") : lencana(`Min. ${k.minimum}`, "bad", "silang")));
 }
 const kekurangan = (r) => r.komponen.filter((k) => k.memenuhi === false);
+
+/** Panduan admin pada pemakaian pertama, sampai periode pertama dibuka. */
+async function langkahAwal() {
+  const pegawai = (await api("GET", "/api/pegawai")).filter((p) => p.dinilai && p.aktif).length;
+  const langkah = [[acuan.subUnit.length > 0, "Buat sub unit", "Isi lokasi dan syarat minimal kompetensinya.", "#/subunit"], [pegawai > 0, "Tambahkan pegawai", "Tetapkan kategori, sub unit, dan pendidikannya.", "#/pegawai"],
+    [acuan.subUnit.some((u) => u.kepalaId), "Tetapkan kepala sub unit", "Kepala menilai anggota unitnya sebagai atasan.", "#/subunit"], [false, "Buka periode penilaian", "Penilai sejawat dibagi otomatis.", "#/periode"]];
+  const berikut = langkah.findIndex((l) => !l[0]);
+  return h("div", { class: "kartu" }, h("h2", {}, "Menyiapkan penilaian pertama"), h("ol", { class: "langkah" }, langkah.map(([beres, judul, ket, tautan], i) => h("li", { "aria-current": i === berikut && "step" }, h("div", {}, h("a", { href: tautan }, judul), h("div", { class: "redup" }, ket)), beres && lencana("Selesai", "ok", "cek")))));
+}
 
 // ---------------------------------------------------------------- halaman
 const halaman = {
@@ -83,15 +105,14 @@ const halaman = {
     for (const p of tugas.filter((x) => x.sisa)) isi.push(h("div", { class: "pesan" }, `Ada ${p.sisa} penilaian ${namaBulan(p.periode.bulan)} yang belum Anda isi. `, h("a", { href: "#/penilaian" }, "Isi sekarang")));
     if (lihatSemua()) {
       const p = acuan.periode[0];
+      if (!p && admin()) return [...isi, await langkahAwal()];
       if (!p) return [...isi, kosongPeriode()];
       const r = await api("GET", `/api/rekap?periode=${p.id}`);
       const lengkap = r.filter((x) => x.lengkap), memenuhi = lengkap.filter((x) => !kekurangan(x).length);
-      const ubin = (l, v, k) => h("div", { class: "kartu" }, h("div", { class: "redup" }, l), h("div", { class: "besar" }, v), h("div", { class: "redup" }, k));
-      isi.push(h("h2", {}, namaBulan(p.bulan), " ", statusPeriode(p)), h("div", { class: "kisi" },
-        ubin("Pegawai dinilai", String(r.length), `${acuan.subUnit.length} sub unit`),
-        ubin("Skor lengkap", `${lengkap.length}/${r.length}`, "ketujuh kompetensi sudah terisi"),
-        ubin("Memenuhi semua syarat", `${memenuhi.length}/${lengkap.length}`, "dari pegawai berskor lengkap"),
-        ubin("Rata-rata skor", lengkap.length ? angka(lengkap.reduce((a, x) => a + x.total, 0) / lengkap.length) : "–", "skala 0–100")));
+      isi.push(h("div", { class: "kartu" }, h("h2", {}, namaBulan(p.bulan), " ", statusPeriode(p)), h("dl", { class: "ringkas" }, [
+        ["Skor lengkap", `${lengkap.length} dari ${r.length} pegawai`], ["Memenuhi semua syarat", lengkap.length ? `${memenuhi.length} dari ${lengkap.length} yang lengkap` : "Belum dapat dihitung"],
+        ["Rata-rata skor", lengkap.length ? angka(lengkap.reduce((a, x) => a + x.total, 0) / lengkap.length) : "Belum dapat dihitung"]].map(([l, v]) => h("div", {}, h("dt", {}, l), h("dd", {}, v)))),
+        lengkap.length < r.length && p.status === "buka" && h("p", { class: "redup" }, "Skor lengkap setelah penilaian dan data keterlambatan masuk. ", admin() && [h("a", { href: "#/periode" }, "Pantau pengisian"), " atau ", h("a", { href: "#/keterlambatan" }, "isi keterlambatan"), "."])));
       const kurang = acuan.kompetensi.map((k) => [k.label, r.filter((x) => x.komponen.find((c) => c.key === k.key).memenuhi === false).length]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
       isi.push(h("div", { class: "kartu" }, h("h2", {}, "Kompetensi yang paling banyak belum memenuhi syarat"), tabel(["Kompetensi", "#Jumlah pegawai"], kurang.map(([l, v]) => h("tr", {}, h("td", {}, l), n(v))), "Tidak ada kekurangan pada data yang sudah masuk.")));
       return isi;
@@ -104,23 +125,29 @@ const halaman = {
     const petunjuk = { komunikasi: "Menyampaikan dan menerima informasi dengan jelas dan santun", teknis: "Menguasai pekerjaan pokok sesuai bidangnya", it: "Menggunakan perangkat dan aplikasi yang dibutuhkan pekerjaannya", kerjasama: "Membantu rekan dan menyelesaikan pekerjaan bersama" };
     const skala = ["Sangat kurang", "Kurang", "Cukup", "Baik", "Sangat baik"];
     const kartu = (p, t) => {
-      const status = h("span", {}, t.selesai ? lencana("✓ Terkirim", "ok") : lencana("Belum diisi", "warn"));
-      const d = h("details", { class: "kartu" }, h("summary", {}, h("span", {}, t.nama), h("span", { class: "redup" }, `${t.kategori}${t.subUnit ? ` · ${t.subUnit}` : ""}`), status),
+      const status = h("span", {}, t.selesai ? lencana("Terkirim", "ok", "cek") : lencana("Belum diisi", "warn"));
+      const d = h("details", { class: "kartu", "data-tugas": true }, h("summary", {}, h("span", {}, t.nama), h("span", { class: "redup" }, `${t.kategori}${t.subUnit ? ` · ${t.subUnit}` : ""}`), status),
         h("form", { onsubmit: aksi(async (e) => {
           const m = medan(e.target);
           await api("POST", "/api/penilaian", { periodeId: p.id, targetId: t.targetId, jenis: t.jenis, nilai: Object.fromEntries(acuan.perilaku.map((k) => [k, Number(m[k])])), catatan: m.catatan });
-          status.replaceChildren(lencana("✓ Terkirim", "ok")); d.open = false; toast(`Penilaian untuk ${t.nama} tersimpan`);
-        }) }, acuan.perilaku.map((k) => h("fieldset", {}, h("legend", {}, labelK(k), h("small", {}, petunjuk[k])), h("div", { class: "skala" }, skala.map((s, i) => h("label", {}, h("input", { type: "radio", name: k, value: String(i + 1), required: true, checked: t.nilai?.[k] === i + 1 }), `${i + 1} ${s}`))))),
+          status.replaceChildren(lencana("Terkirim", "ok", "cek")); t.selesai = true; d.open = false; perbarui();
+          const lanjut = [...document.querySelectorAll("details[data-tugas]")].find((x) => !x.tugas.selesai);
+          (lanjut ?? d).open = !!lanjut; (lanjut ?? d).querySelector("summary").focus();
+          toast(`Penilaian untuk ${t.nama} tersimpan`);
+        }) }, acuan.perilaku.map((k) => h("fieldset", {}, h("legend", {}, labelK(k), h("small", {}, petunjuk[k])), h("div", { class: "skala" }, skala.map((s, i) => h("label", {}, h("input", { type: "radio", name: k, value: String(i + 1), required: true, checked: t.nilai?.[k] === i + 1 }), h("b", {}, i + 1), h("span", {}, s)))))),
           h("label", {}, "Catatan (opsional)", h("small", {}, t.jenis === "sejawat" ? "Ditampilkan tanpa nama kepada rekan Anda setelah periode ditutup. Hindari menulis hal yang menunjukkan identitas Anda." : "Ditampilkan kepada pegawai sebagai catatan atasan setelah periode ditutup."), h("textarea", { name: "catatan", maxlength: "1000", rows: "2" }, t.catatan)),
           h("button", { class: "utama" }, t.selesai ? "Perbarui penilaian" : "Kirim penilaian")));
-      return d;
+      d.tugas = t; return d;
     };
-    const isi = [h("h1", {}, "Penilaian")];
+    const semua = data.flatMap((x) => x.tugas), kemajuan = h("p", { class: "redup", role: "status" });
+    const perbarui = () => { kemajuan.textContent = semua.length ? `${semua.filter((t) => t.selesai).length} dari ${semua.length} penilaian terkirim. Jawaban dapat diperbarui sampai periode ditutup.` : ""; };
+    perbarui();
+    const isi = [h("h1", {}, "Penilaian"), kemajuan];
     for (const { periode: p, tugas } of data) for (const [j, judul] of [["atasan", "Penilaian bawahan"], ["sejawat", "Penilaian sejawat"]]) {
       const x = tugas.filter((t) => t.jenis === j);
       if (x.length) isi.push(h("h2", {}, `${judul} – ${namaBulan(p.bulan)}`), x.map((t) => kartu(p, t)));
     }
-    if (isi.length === 1) isi.push(h("div", { class: "kartu" }, "Tidak ada tugas penilaian saat ini."));
+    if (!semua.length) isi.push(h("div", { class: "kartu" }, "Tidak ada tugas penilaian saat ini. Tugas muncul di sini setelah Admin HRD membuka periode bulan berikutnya."));
     return isi;
   },
 
@@ -130,15 +157,15 @@ const halaman = {
     const q = parameter();
     const p = daftar.find((x) => String(x.id) === q.get("periode")) ?? daftar.find((x) => x.status === "tutup") ?? daftar[0];
     const d = await api("GET", `/api/leaderboard?periode=${p.id}&subUnit=${q.get("subUnit") ?? ""}&kategori=${q.get("kategori") ?? ""}`);
-    const gerak = (r) => { if (!d.bulanPembanding) return "–"; if (r.rankLalu === null) return "Baru"; const x = r.rankLalu - r.rank; return x > 0 ? `▲ ${x}` : x < 0 ? `▼ ${-x}` : "="; };
+    const gerak = (r) => { if (!d.bulanPembanding) return "–"; if (r.rankLalu === null) return "Baru"; const x = r.rankLalu - r.rank; return x === 0 ? "Tetap" : [ikon(x > 0 ? "naik" : "turun"), h("span", { class: "sr" }, x > 0 ? "naik " : "turun "), Math.abs(x)]; };
     const semua = [["", "Semua"]];
     return [h("h1", {}, "Leaderboard bulanan"), h("div", { class: "baris" }, pemilihPeriode(daftar, p),
       lihatSemua() && pilih("Sub unit", "su", [...semua, ...acuan.subUnit.map((u) => [String(u.id), u.nama])], q.get("subUnit"), { onchange: (e) => ubahParameter("subUnit", e.target.value) }),
       lihatSemua() && pilih("Kategori staf", "ka", [...semua, ...acuan.kategori.map((k) => [String(k.id), k.nama])], q.get("kategori"), { onchange: (e) => ubahParameter("kategori", e.target.value) })),
-      h("div", { class: "kartu" }, h("p", {}, statusPeriode(p), " ", h("span", { class: "redup" }, d.belumLengkap ? `${d.belumLengkap} pegawai belum masuk peringkat karena datanya belum lengkap.` : "")),
+      h("div", { class: "kartu" }, h("p", {}, statusPeriode(p), " ", h("span", { class: "redup" }, d.belumLengkap ? `${d.belumLengkap} pegawai belum masuk peringkat karena datanya belum lengkap. ` : "", d.bulanPembanding ? `Naik/turun dibandingkan ${namaBulan(d.bulanPembanding)}.` : "")),
         !lihatSemua() && d.saya && h("p", {}, `Posisi Anda: peringkat ${d.saya.rank} dari ${d.jumlah}, skor ${angka(d.saya.total, 2)}.`),
-        tabel(["#Peringkat", "Nama", "Kategori", "Sub unit", "#Skor", d.bulanPembanding ? `#vs ${namaBulan(d.bulanPembanding)}` : "#Perubahan"],
-          d.baris.map((r) => h("tr", { class: r.pegawaiId === saya.id && "saya" }, n({ 1: "🥇 1", 2: "🥈 2", 3: "🥉 3" }[r.rank] ?? r.rank), h("td", {}, lihatSemua() ? h("a", { href: `#/profil/${r.pegawaiId}` }, r.nama) : r.nama), h("td", {}, r.kategori), h("td", {}, r.subUnit ?? "–"), n(angka(r.total, 2)), n(gerak(r)))), "Belum ada pegawai dengan skor lengkap."))];
+        tabel(["#No.", "Nama", "~Kategori", "~Sub unit", "#Skor", "#Naik/turun"],
+          d.baris.map((r) => h("tr", { class: r.pegawaiId === saya.id && "saya" }, n(h("span", { class: `peringkat ${r.rank <= 3 ? "atas3" : ""}` }, r.rank)), h("td", {}, lihatSemua() ? h("a", { href: `#/profil/${r.pegawaiId}` }, r.nama) : r.nama, h("div", { class: "redup hp" }, `${r.kategori} · ${r.subUnit ?? "–"}`)), h("td", { class: "lebar" }, r.kategori), h("td", { class: "lebar" }, r.subUnit ?? "–"), n(angka(r.total, 2)), n(gerak(r)))), "Belum ada pegawai dengan skor lengkap."))];
   },
 
   async rekap() {
@@ -150,13 +177,13 @@ const halaman = {
     const unit = acuan.subUnit.filter((u) => lihatSemua() || acuan.unitDipimpin.includes(u.id));
     const pendek = { formal: "Formal", nonformal: "Nonformal", komunikasi: "Komunikasi", teknis: "Teknis", it: "IT", kerjasama: "Kerja sama", ketepatan: "Ketepatan" };
     return [h("h1", {}, "Rekap kompetensi terhadap syarat sub unit"), h("div", { class: "baris" }, pemilihPeriode(acuan.periode, p), pilih("Sub unit", "su", [["", "Semua"], ...unit.map((u) => [String(u.id), u.nama])], su, { onchange: (e) => ubahParameter("subUnit", e.target.value) })),
-      h("div", { class: "kartu" }, h("p", {}, statusPeriode(p), " ", h("span", { class: "redup" }, "✗ = di bawah syarat minimal sub unit. – = data belum ada.")),
-        tabel(["Nama", "Sub unit", ...acuan.kompetensi.map((k) => `#${pendek[k.key]}`), "#Total", "Syarat"], r.map((x) => {
+      h("div", { class: "kartu" }, h("p", {}, statusPeriode(p), " ", h("span", { class: "redup" }, h("span", { class: "kurang" }, ikon("silang"), "Merah"), " berarti di bawah syarat minimal sub unit. Tanda – berarti data belum ada.")),
+        h("div", { class: "lekat" }, tabel(["Nama", "~Sub unit", ...acuan.kompetensi.map((k) => `#${pendek[k.key]}`), "#Total", "Syarat"], r.map((x) => {
           const kr = kekurangan(x);
-          return h("tr", {}, h("td", {}, h("a", { href: `#/profil/${x.pegawaiId}` }, x.nama)), h("td", {}, x.subUnit ?? "–"),
-            x.komponen.map((k) => h("td", { class: `n ${k.memenuhi === false ? "kurang" : ""}`, title: `Syarat minimal ${k.minimum}` }, k.memenuhi === false ? `✗ ${angka(k.skor)}` : angka(k.skor))),
-            n(angka(x.total, 2)), h("td", {}, !x.subUnitId ? lencana("Tanpa sub unit") : kr.length ? lencana(`${kr.length} kurang`, "bad") : x.lengkap ? lencana("Memenuhi", "ok") : lencana("Belum lengkap", "warn")));
-        })))];
+          return h("tr", {}, h("td", {}, h("a", { href: `#/profil/${x.pegawaiId}` }, x.nama)), h("td", { class: "lebar" }, x.subUnit ?? "–"),
+            x.komponen.map((k) => h("td", { class: `n ${k.memenuhi === false ? "kurang" : ""}`, title: `Syarat minimal ${k.minimum}` }, k.memenuhi === false && ikon("silang"), angka(k.skor))),
+            h("td", { class: `n ${x.lengkap ? "" : "redup"}`, title: x.lengkap ? null : "Sementara: baru dari kompetensi yang sudah terisi" }, angka(x.total, 2)), h("td", {}, !x.subUnitId ? lencana("Tanpa sub unit") : kr.length ? lencana(`${kr.length} kurang`, "bad") : x.lengkap ? lencana("Memenuhi", "ok") : lencana("Belum lengkap", "warn")));
+        }))))];
   },
 
   async profil(id, ringkas) {
@@ -179,7 +206,7 @@ const halaman = {
       admin() && h("form", { class: "baris", onsubmit: aksi(async (e) => { const m = medan(e.target); await api("POST", `/api/pegawai/${g.id}/pelatihan`, { ...m, jp: Number(m.jp) }); toast("Pelatihan ditambahkan"); tampil(); }) },
         isian("Nama pelatihan", "nama", { required: true, maxlength: 200 }), isian("Penyelenggara", "penyelenggara", { maxlength: 150 }), isian("Tanggal selesai", "tanggal", { type: "date", required: true }), isian("Jam pelajaran (JP)", "jp", { type: "number", min: 1, max: 5000, required: true }), h("button", { class: "utama" }, "Tambah")),
       tabel(["Nama", "Penyelenggara", "Tanggal", "#JP", ...(admin() ? [""] : [])], d.pelatihan.map((t) => h("tr", {}, h("td", {}, t.nama), h("td", {}, t.penyelenggara || "–"), h("td", {}, new Date(`${t.tanggal}T00:00:00`).toLocaleDateString("id-ID")), n(t.jp),
-        admin() && h("td", {}, h("button", { class: "bahaya", onclick: aksi(async () => { if (!confirm(`Hapus pelatihan "${t.nama}"?`)) return; await api("DELETE", `/api/pelatihan/${t.id}`); tampil(); }) }, "Hapus")))))));
+        admin() && h("td", {}, h("button", { class: "bahaya", onclick: aksi(async () => { if (!(await yakin("Hapus pelatihan?", `"${t.nama}" dihapus dari riwayat dan skor nonformal dihitung ulang.`, "Hapus pelatihan", true))) return; await api("DELETE", `/api/pelatihan/${t.id}`); tampil(); }) }, "Hapus")))))));
     return isi;
   },
 
@@ -201,14 +228,14 @@ const halaman = {
 
   async periode() {
     const kini = new Date(), bulan = `${kini.getFullYear()}-${String(kini.getMonth() + 1).padStart(2, "0")}`;
-    const jalankan = (p, a, tanya, pesan) => aksi(async () => { if (tanya && !confirm(await (typeof tanya === "function" ? tanya() : tanya))) return; const r = await api("POST", `/api/periode/${p.id}/${a}`); toast(pesan(r)); await segarkan(); tampil(); });
+    const jalankan = (p, a, [judul, isi, tombol], pesan) => aksi(async () => { if (!(await yakin(judul, typeof isi === "function" ? await isi() : isi, tombol))) return; const r = await api("POST", `/api/periode/${p.id}/${a}`); toast(pesan(r)); await segarkan(); tampil(); });
     const kemajuan = await Promise.all(acuan.periode.filter((p) => p.status === "buka").map(async (p) => [p, await api("GET", `/api/periode/${p.id}/kemajuan`)]));
     return [h("h1", {}, "Periode penilaian"), h("form", { class: "baris", onsubmit: aksi(async (e) => { const r = await api("POST", "/api/periode", medan(e.target)); toast(`Periode dibuka, ${r.penugasan} penugasan sejawat dibuat`); await segarkan(); tampil(); }) },
       isian("Bulan", "bulan", { type: "month", value: bulan, required: true, placeholder: "YYYY-MM", pattern: "20\\d\\d-\\d\\d" }), h("button", { class: "utama" }, "Buka periode")),
       h("div", { class: "kartu" }, tabel(["Bulan", "Status", ""], acuan.periode.map((p) => h("tr", {}, h("td", {}, namaBulan(p.bulan)), h("td", {}, p.status === "buka" ? lencana("Buka", "warn") : lencana("Ditutup", "ok")), h("td", {}, h("div", { class: "baris" }, p.status === "buka"
-        ? [h("button", { onclick: jalankan(p, "susun-penugasan", "Susun ulang penugasan sejawat yang belum diisi? Penilaian yang sudah terkirim tetap aman.", (r) => `${r.penugasan} penugasan disusun`) }, "Susun ulang penilai"),
-          h("button", { class: "utama", onclick: jalankan(p, "tutup", async () => { const r = await api("GET", `/api/rekap?periode=${p.id}`); const b = r.filter((x) => !x.lengkap).length; return `Tutup ${namaBulan(p.bulan)} dan terbitkan hasilnya kepada pegawai?${b ? ` ${b} pegawai datanya belum lengkap dan tidak akan masuk leaderboard.` : ""}`; }, () => "Periode ditutup, leaderboard terbit") }, "Tutup dan terbitkan")]
-        : h("button", { onclick: jalankan(p, "buka-kembali", "Buka kembali periode ini? Hasil finalnya dihapus dan dihitung ulang dengan pengaturan terbaru saat ditutup lagi.", () => "Periode dibuka kembali") }, "Buka kembali"))))))),
+        ? [h("button", { onclick: jalankan(p, "susun-penugasan", ["Susun ulang penilai sejawat?", "Hanya penugasan yang belum diisi yang dibagi ulang. Penilaian yang sudah terkirim tetap tersimpan.", "Susun ulang"], (r) => `${r.penugasan} penugasan disusun`) }, "Susun ulang penilai"),
+          h("button", { class: "utama", onclick: jalankan(p, "tutup", [`Tutup ${namaBulan(p.bulan)}?`, async () => { const r = await api("GET", `/api/rekap?periode=${p.id}`); const b = r.filter((x) => !x.lengkap).length; return `Skor dibekukan dan leaderboard terbit untuk semua pegawai.${b ? ` ${b} dari ${r.length} pegawai datanya belum lengkap dan tidak masuk leaderboard.` : ""}`; }, "Tutup dan terbitkan"], () => "Periode ditutup, leaderboard terbit") }, "Tutup dan terbitkan")]
+        : h("button", { onclick: jalankan(p, "buka-kembali", ["Buka kembali periode?", "Pegawai tidak lagi melihat hasil bulan ini. Skor dihitung ulang dengan pengaturan terbaru saat periode ditutup lagi.", "Buka kembali"], () => "Periode dibuka kembali") }, "Buka kembali"))))))),
       kemajuan.map(([p, k]) => h("div", { class: "kartu" }, h("h2", {}, `Pengisian penilaian sejawat – ${namaBulan(p.bulan)}`), h("p", { class: "redup" }, "Hanya jumlah yang ditampilkan; isi penilaian per orang tidak dapat dilihat."), tabel(["Penilai", "#Selesai"], k.map((x) => h("tr", {}, h("td", {}, x.nama), n(`${x.selesai}/${x.tugas}`))))))];
   },
 
@@ -218,7 +245,7 @@ const halaman = {
     const p = daftar.find((x) => String(x.id) === parameter().get("periode")) ?? daftar[0];
     const baris = await api("GET", `/api/periode/${p.id}/kehadiran`);
     const kunci = p.status !== "buka", masukan = new Map();
-    const simpan = async (b) => { const r = await api("PUT", `/api/periode/${p.id}/kehadiran`, { baris: b }); toast(`${r.tersimpan} baris tersimpan`); tampil(); };
+    const simpan = async (b) => { const r = await api("PUT", `/api/periode/${p.id}/kehadiran`, { baris: b }); kotor = false; toast(`${r.tersimpan} baris tersimpan`); tampil(); };
     const kotak = (b, k) => h("input", { type: "number", min: 0, value: b[k] ?? "", disabled: kunci, "aria-label": `${k === "kaliTerlambat" ? "Jumlah terlambat" : "Total menit"} ${b.nama}` });
     return [h("h1", {}, "Keterlambatan"), h("div", { class: "baris" }, pemilihPeriode(daftar, p)), kunci && h("div", { class: "pesan" }, "Periode ini sudah ditutup, data tidak dapat diubah."),
       !kunci && h("form", { class: "kartu", onsubmit: aksi(async (e) => {
@@ -227,7 +254,7 @@ const halaman = {
         if (!b.length || salah >= 0) throw new Error(b.length ? `Baris data ke-${salah + 1} tidak sesuai format` : "Belum ada data yang ditempel");
         await simpan(b.map(([nip, a, m]) => ({ nip, kaliTerlambat: Number(a), totalMenit: Number(m) })));
       }) }, h("label", {}, "Tempel rekap mesin presensi", h("small", {}, "Satu pegawai per baris: NIP; jumlah terlambat; total menit. Bisa disalin langsung dari Excel."), h("textarea", { name: "csv", rows: 4, placeholder: "198001012005011001;2;35" })), h("button", { class: "utama" }, "Impor")),
-      h("div", { class: "kartu" }, h("p", { class: "redup" }, "Isi 0 dan 0 bila tidak pernah terlambat. Kosong berarti data belum ada."), tabel(["NIP", "Nama", "#Jumlah terlambat", "#Total menit"], baris.map((b) => { const a = kotak(b, "kaliTerlambat"), m = kotak(b, "totalMenit"); masukan.set(b, [a, m]); return h("tr", {}, h("td", {}, b.nip), h("td", {}, b.nama), n(a), n(m)); })),
+      h("div", { class: "kartu", oninput: () => (kotor = true) }, h("p", { class: "redup" }, "Isi 0 dan 0 bila tidak pernah terlambat. Kosong berarti data belum ada."), tabel(["NIP", "Nama", "#Jumlah terlambat", "#Total menit"], baris.map((b) => { const a = kotak(b, "kaliTerlambat"), m = kotak(b, "totalMenit"); masukan.set(b, [a, m]); return h("tr", {}, h("td", {}, b.nip), h("td", {}, b.nama), n(a), n(m)); })),
         !kunci && baris.length > 0 && h("button", { class: "utama", onclick: aksi(async () => {
           const terisi = [...masukan].filter(([, [a, m]]) => a.value !== "" || m.value !== "");
           const separuh = terisi.find(([, [a, m]]) => a.value === "" || m.value === "");
@@ -253,7 +280,7 @@ const halaman = {
     const log = await api("GET", "/api/audit");
     return [h("h1", {}, "Pengaturan"), h("p", { class: "redup" }, "Perubahan berlaku untuk periode yang masih buka. Periode yang sudah ditutup tidak berubah."), f, h("br"),
       h("div", { class: "kartu" }, h("h2", {}, "Kategori staf"), h("form", { class: "baris", onsubmit: aksi(async (e) => { await api("POST", "/api/kategori", medan(e.target)); await segarkan(); tampil(); }) }, isian("Kategori baru", "nama", { required: true, maxlength: 80 }), h("button", {}, "Tambah")),
-        tabel(["Nama", ""], acuan.kategori.map((k) => h("tr", {}, h("td", {}, k.nama), h("td", {}, h("button", { class: "bahaya", onclick: aksi(async () => { if (!confirm(`Hapus kategori ${k.nama}?`)) return; await api("DELETE", `/api/kategori/${k.id}`); await segarkan(); tampil(); }) }, "Hapus")))))),
+        tabel(["Nama", ""], acuan.kategori.map((k) => h("tr", {}, h("td", {}, k.nama), h("td", {}, h("button", { class: "bahaya", onclick: aksi(async () => { if (!(await yakin("Hapus kategori?", `Kategori ${k.nama} dihapus. Kategori yang masih dipakai pegawai tidak dapat dihapus.`, "Hapus kategori", true))) return; await api("DELETE", `/api/kategori/${k.id}`); await segarkan(); tampil(); }) }, "Hapus")))))),
       h("details", { class: "kartu" }, h("summary", {}, "Catatan aktivitas (200 terakhir)"), tabel(["Waktu", "Pelaku", "Aksi", "Rincian"], log.map((a) => h("tr", {}, h("td", {}, new Date(a.waktu).toLocaleString("id-ID")), h("td", {}, a.pelaku ?? "–"), h("td", {}, a.aksi), h("td", {}, a.rincian)))))];
   },
 
@@ -277,7 +304,7 @@ function formPegawai(p) {
     pilih("Kategori staf", "kategoriId", acuan.kategori.map((k) => [String(k.id), k.nama]), p?.kategoriId ?? acuan.kategori[0]?.id), pilih("Sub unit", "subUnitId", [["", "– Belum ditempatkan –"], ...acuan.subUnit.map((u) => [String(u.id), u.nama])], p?.subUnitId),
     pilih("Pendidikan formal terakhir", "pendidikan", acuan.pendidikan.map((x) => [x, x]), p?.pendidikan ?? "SMA/SMK"), isian("Jurusan", "jurusan", { maxlength: 150, value: p?.jurusan }),
     pilih("Hak akses", "peran", [["pegawai", "Pegawai"], ["pimpinan", "Pimpinan fakultas"], ["admin", "Admin HRD"]], p?.peran ?? "pegawai"), h("div", {}, cek("Ikut dinilai", "dinilai", p?.dinilai ?? true), cek("Aktif bekerja", "aktif", p?.aktif ?? true))),
-    h("div", { class: "baris" }, h("button", { class: "utama" }, "Simpan"), tutupTombol(), p && h("button", { type: "button", onclick: aksi(async () => { if (!confirm(`Buat kata sandi baru untuk ${p.nama}? Sesi yang sedang berjalan akan diakhiri.`)) return; const r = await api("POST", `/api/pegawai/${p.id}/reset-sandi`); d.close(); tampilSandi(p.nama, r.sandiAwal); }) }, "Atur ulang kata sandi"))));
+    h("div", { class: "baris" }, h("button", { class: "utama" }, "Simpan"), tutupTombol(), p && h("button", { type: "button", onclick: aksi(async () => { if (!(await yakin("Atur ulang kata sandi?", `Kata sandi lama ${p.nama} tidak berlaku lagi dan sesi yang sedang berjalan diakhiri.`, "Atur ulang"))) return; const r = await api("POST", `/api/pegawai/${p.id}/reset-sandi`); d.close(); tampilSandi(p.nama, r.sandiAwal); }) }, "Atur ulang kata sandi"))));
 }
 async function formSubUnit(u) {
   const pegawai = (await api("GET", "/api/pegawai")).filter((p) => p.aktif && p.peran === "pegawai" || p.id === u?.kepalaId);
@@ -287,11 +314,15 @@ async function formSubUnit(u) {
     d.close(); await segarkan(); tampil(); toast("Sub unit tersimpan");
   }) }, isian("Nama sub unit", "nama", { required: true, maxlength: 150, value: u?.nama }), isian("Lokasi", "lokasi", { maxlength: 150, value: u?.lokasi }), pilih("Kepala sub unit (penilai atasan)", "kepalaId", [["", "– Belum ditetapkan –"], ...pegawai.map((p) => [String(p.id), p.nama])], u?.kepalaId),
     h("h2", {}, "Syarat minimal (0–100)"), h("div", { class: "kisi" }, acuan.kompetensi.map((k) => isian(k.label, k.key, { type: "number", min: 0, max: 100, step: "any", required: true, value: u?.minimum[k.key] ?? 60 }))),
-    h("div", { class: "baris" }, h("button", { class: "utama" }, "Simpan"), tutupTombol(), u && h("button", { type: "button", class: "bahaya", onclick: aksi(async () => { if (!confirm(`Hapus sub unit ${u.nama}?`)) return; await api("DELETE", `/api/sub-unit/${u.id}`); d.close(); await segarkan(); tampil(); }) }, "Hapus"))));
+    h("div", { class: "baris" }, h("button", { class: "utama" }, "Simpan"), tutupTombol(), u && h("button", { type: "button", class: "bahaya", onclick: aksi(async () => { if (!(await yakin("Hapus sub unit?", `${u.nama} beserta syarat minimalnya dihapus. Sub unit yang masih berisi pegawai tidak dapat dihapus.`, "Hapus sub unit", true))) return; await api("DELETE", `/api/sub-unit/${u.id}`); d.close(); await segarkan(); tampil(); }) }, "Hapus"))));
 }
 
 function halamanMasuk() {
-  $app.replaceChildren(h("main", {}, h("div", { class: "kartu masuk" }, h("h1", {}, "HRD Fakultas Ilmu Pendidikan"), h("form", { onsubmit: aksi(async (e) => { saya = await api("POST", "/api/masuk", medan(e.target)); location.hash = "#/beranda"; tampil(); }) },
+  $app.replaceChildren(h("main", {}, h("div", { class: "kartu masuk" }, h("h1", {}, "HRD Fakultas Ilmu Pendidikan"), h("form", { onsubmit: aksi(async (e) => {
+    const galat = e.target.querySelector("[role=alert]"); galat.hidden = true;
+    try { saya = await api("POST", "/api/masuk", medan(e.target)); } catch (x) { galat.textContent = x.message; galat.hidden = false; e.target.sandi.select(); return; }
+    alamat = "#/beranda"; history.replaceState(null, "", alamat); tampil();
+  }) }, h("p", { class: "pesan bad", role: "alert", hidden: true }),
     isian("NIP / nomor pegawai", "nip", { required: true, autocomplete: "username" }), isian("Kata sandi", "sandi", { type: "password", required: true, autocomplete: "current-password" }), h("button", { class: "utama" }, "Masuk")))));
 }
 async function tampil() {
@@ -302,19 +333,41 @@ async function tampil() {
     const [rute, arg] = saya.wajibGanti ? ["sandi"] : location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
     const menu = saya.wajibGanti ? [] : [["beranda", "Beranda", true], ["penilaian", "Penilaian", true], ["leaderboard", "Leaderboard", true], ["rekap", "Rekap kompetensi", lihatSemua() || kepala()], ["pegawai", "Pegawai", lihatSemua()], ["subunit", "Sub unit", true], ["keterlambatan", "Keterlambatan", admin()], ["periode", "Periode", admin()], ["pengaturan", "Pengaturan", admin()]].filter((m) => m[2]);
     const nama = Object.hasOwn(halaman, rute) ? rute : "beranda";
-    const isi = await halaman[nama](arg);
+    const lama = $app.querySelector("main");
+    if (lama) lama.setAttribute("aria-busy", "true"); else $app.replaceChildren(h("main", { "aria-busy": "true" }, h("p", { class: "redup" }, "Memuat data…")));
+    let isi;
+    try { isi = await halaman[nama](arg); } finally { if (giliran === urutan) lama?.removeAttribute("aria-busy"); }
     if (giliran !== urutan) return; // pengguna sudah berpindah halaman
     const peran = { admin: "Admin HRD", pimpinan: "Pimpinan", pegawai: "Pegawai" }[saya.peran];
-    const main = h("main", {}, isi);
+    const main = h("main", { id: "isi" }, isi);
+    const judul = main.querySelector("h1");
+    judul?.setAttribute("tabindex", "-1");
+    document.title = `${nama === "beranda" ? "Beranda" : judul?.textContent ?? "HRD"} | HRD Fakultas Ilmu Pendidikan`;
     $app.replaceChildren(h("header", { class: "atas" }, h("div", { class: "judul" }, h("b", {}, "HRD Fakultas Ilmu Pendidikan"), h("small", {}, `${saya.nama} · ${peran}`)), !saya.wajibGanti && h("button", { onclick: () => (location.hash = "#/sandi") }, "Ganti sandi"),
       h("button", { onclick: aksi(async () => { await api("POST", "/api/keluar"); saya = null; acuan = null; tampil(); }) }, "Keluar")),
       menu.length ? h("nav", { "aria-label": "Menu utama" }, menu.map(([k, l]) => h("a", { href: `#/${k}`, "aria-current": nama === k && "page" }, l))) : "", main);
+    $app.querySelector("nav [aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" });
   } catch (e) {
     if (giliran !== urutan || !saya) return;
     toast(e.message, true);
     if (!$app.querySelector("nav")) $app.replaceChildren(h("main", {}, h("div", { class: "kartu" }, h("p", {}, e.message), h("button", { onclick: tampil }, "Coba lagi"))));
   }
 }
-window.addEventListener("hashchange", () => { document.querySelectorAll("dialog").forEach((d) => d.close()); window.scrollTo(0, 0); tampil(); });
+window.addEventListener("beforeunload", (e) => { if (kotor) e.preventDefault(); });
+window.addEventListener("hashchange", async () => {
+  if (location.hash === alamat) return;
+  document.querySelectorAll("dialog").forEach((d) => d.close());
+  if (kotor) {
+    const tujuan = location.hash;
+    history.replaceState(null, "", alamat || "#/");
+    if (!(await yakin("Tinggalkan tanpa menyimpan?", "Data keterlambatan yang baru diisi akan hilang.", "Tinggalkan", true))) return;
+    kotor = false; location.hash = tujuan; return;
+  }
+  const pindah = location.hash.split("?")[0] !== alamat.split("?")[0];
+  alamat = location.hash;
+  if (pindah) window.scrollTo(0, 0);
+  await tampil();
+  if (pindah) document.querySelector("main h1")?.focus({ preventScroll: true });
+});
 try { saya = await api("GET", "/api/saya"); } catch { /* belum masuk */ }
 tampil();
