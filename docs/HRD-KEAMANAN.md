@@ -61,24 +61,34 @@ erDiagram
 
 ## Pekerjaan rutin
 
-**Cadangan harian.** Tidak perlu menghentikan layanan. Hasilnya di `/data/cadangan`; 14 berkas terbaru disimpan (`HRD_BACKUP_KEEP`).
-Belum terjadwal otomatis, jadi pasang di cron server lalu salin hasilnya ke mesin lain.
+**Cadangan harian.** Berjalan otomatis bila dipasang dengan `scripts/hrd.sh`, tanpa menghentikan layanan. Hasilnya di folder `cadangan-hrd`;
+14 berkas terbaru disimpan (`HRD_BACKUP_KEEP` di `.env.hrd`). Salin folder itu ke mesin lain. Untuk membuatnya sekarang juga:
 
 ```bash
-docker compose exec hrd pnpm --filter @hk/hrd cadangkan
+bash scripts/hrd.sh cadangkan
+```
+
+Perintah di bawah memakai singkatan ini:
+
+```bash
+dc() { docker compose --env-file .env.hrd -f docker/hrd.compose.yml "$@"; }
 ```
 
 **Memulihkan.** Berkas yang sudah ada tidak pernah ditimpa. Uji pemulihan setidaknya tiap semester.
 
 ```bash
-docker compose exec hrd pnpm --filter @hk/hrd pulihkan -- /data/cadangan/NAMA.sqlite.enc /data/pulih.sqlite
+dc exec hrd node --import tsx src/scripts/pulihkan.ts /cadangan/NAMA.sqlite.enc /data/pulih.sqlite
 ```
 
-**Mengganti kunci**, misalnya setelah pemegang kunci berganti tugas. Buat cadangan dan hentikan layanan, jalankan perintah ini, lalu pasang
-kunci baru sebagai `HRD_DATA_KEY`. Cadangan lama tetap memerlukan kunci lama.
+Untuk memakainya, hentikan layanan, simpan `hrd.sqlite` beserta berkas `-wal` dan `-shm` dengan nama lain, lalu ganti nama `pulih.sqlite`
+menjadi `hrd.sqlite`.
+
+**Mengganti kunci**, misalnya setelah pemegang kunci berganti tugas. Buat cadangan, hentikan layanan dengan `dc stop hrd cadangan`, jalankan
+perintah ini, pasang kunci baru sebagai `HRD_DATA_KEY` di `.env.hrd`, lalu jalankan `bash scripts/hrd.sh pasang`. Cadangan lama tetap
+memerlukan kunci lama.
 
 ```bash
-docker compose run --rm -e HRD_DATA_KEY_BARU='<kunci baru>' hrd pnpm --filter @hk/hrd putar-kunci
+dc run --rm -e HRD_DATA_KEY_BARU='<kunci baru>' hrd node --import tsx src/scripts/putar-kunci.ts
 ```
 
 **Tiap bulan**: buka Pengaturan → Keamanan data, pastikan catatan aktivitas utuh, lalu hapus data kedaluwarsa. Penghapusan sengaja tidak otomatis.

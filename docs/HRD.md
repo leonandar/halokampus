@@ -17,36 +17,31 @@ HRD_DEMO_PASSWORD='ganti-sandi-demo' pnpm --filter @hk/hrd seed:demo
 pnpm dev:hrd
 ```
 
-Buka <http://localhost:4200>. Akun demo: `admin`, `pimpinan`, `demo01` (kepala sub unit), `demo02` (pegawai). Data tersimpan di
+Buka <http://localhost:4200>. Untuk port lain, misalnya 8010: `HRD_PORT=8010 pnpm dev:hrd`. Akun demo: `admin`, `pimpinan`, `demo01` (kepala sub unit), `demo02` (pegawai). Data tersimpan di
 `apps/hrd/data/`; hapus folder itu untuk memulai dari kosong.
 
-## Pemakaian sungguhan
+## Memasang di server
 
-Buat kunci enkripsi, lalu isikan sebagai `HRD_DATA_KEY` di `.env`. Simpan salinannya di tempat terpisah dari cadangan; tanpa kunci ini
-alamat, foto, catatan penilaian, dan cadangan tidak dapat dibuka.
-
-```bash
-openssl rand -base64 32
-```
+Kebutuhan: Linux dengan Docker dan plugin compose, port 80/443 terbuka, dan domain yang mengarah ke server. Cukup 1 vCPU dan 2 GB RAM (perkiraan).
 
 ```bash
-docker compose --profile hrd up -d --build hrd
+bash scripts/hrd.sh pasang hrd.domain-anda.ac.id
 ```
+
+Perintah itu membuat kunci enkripsi di `.env.hrd`, membangun aplikasi, lalu menjalankannya dengan HTTPS otomatis. Simpan salinan
+`HRD_DATA_KEY` di tempat terpisah; tanpa kunci itu data terenkripsi dan cadangan tidak dapat dibuka. Lalu buat admin pertama:
 
 ```bash
-docker compose exec hrd pnpm --filter @hk/hrd create-admin -- NIP_ANDA "Nama Admin" '<kata sandi kuat>'
+bash scripts/hrd.sh admin
 ```
 
-Port 4200 hanya terbuka di server itu sendiri. Tambahkan domain HRD ke `docker/Caddyfile`, lalu mulai ulang Caddy
-(cookie masuk hanya dikirim lewat HTTPS):
+- **Memperbarui:** ambil kode terbaru, lalu jalankan `bash scripts/hrd.sh pasang` lagi. Cadangan dibuat lebih dulu.
+- **Cadangan:** terenkripsi, tiap 24 jam ke folder `cadangan-hrd`, 14 terbaru disimpan. Salin folder itu ke mesin lain secara berkala.
+- **Memeriksa:** `bash scripts/hrd.sh status` dan `bash scripts/hrd.sh log`.
+- **Satu server dengan haloK@MPUS:** port 80/443 sudah dipakai, jadi isi `HRD_DATA_KEY` di `.env`, jalankan
+  `docker compose --profile hrd up -d --build hrd`, lalu tambahkan domain HRD dengan `reverse_proxy hrd:4200` di `docker/Caddyfile`.
 
-```
-hrd.domain-anda.ac.id {
-	reverse_proxy hrd:4200
-}
-```
-
-Pencadangan, pemulihan, penggantian kunci, dan pelindungan data pribadi: lihat [HRD-KEAMANAN.md](HRD-KEAMANAN.md).
+Pemulihan, penggantian kunci, dan pelindungan data pribadi: lihat [HRD-KEAMANAN.md](HRD-KEAMANAN.md).
 
 ## Urutan kerja
 

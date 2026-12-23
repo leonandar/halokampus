@@ -86,11 +86,10 @@ services:
     volumes: ["./docker/Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data"]
     depends_on: [web, api]
     restart: unless-stopped
-  # Sistem HRD Fakultas Ilmu Pendidikan: aplikasi terpisah, lihat docs/HRD.md. `docker compose --profile hrd up -d --build hrd`
+  # Sistem HRD Fakultas Ilmu Pendidikan: dipakai hanya bila satu server dengan haloK@MPUS. Berdiri sendiri: scripts/hrd.sh (docs/HRD.md).
   hrd:
     profiles: [hrd]
-    build: { context: ., dockerfile: docker/node.Dockerfile }
-    command: ["pnpm", "--filter", "@hk/hrd", "start"]
+    build: { context: ., dockerfile: docker/hrd.Dockerfile }
     environment:
       NODE_ENV: production
       HRD_HOST: 0.0.0.0

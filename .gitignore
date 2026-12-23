@@ -10,3 +10,4 @@ playwright-report/
 *.tsbuildinfo
 release/
 apps/hrd/data/
+cadangan-hrd/

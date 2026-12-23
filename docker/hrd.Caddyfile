@@ -1,0 +1,6 @@
+# HTTPS untuk sistem HRD. Sertifikat diurus otomatis; untuk sertifikat kampus tambahkan
+# `tls /etc/caddy/cert.pem /etc/caddy/key.pem` dan pasang berkasnya di hrd.compose.yml.
+{$HRD_DOMAIN} {
+	encode gzip
+	reverse_proxy hrd:4200
+}

@@ -1,0 +1,35 @@
+# Pemasangan sistem HRD yang berdiri sendiri. Jalankan lewat scripts/hrd.sh, lihat docs/HRD.md.
+name: hrd-fip
+x-hrd: &hrd
+  image: hrd-fip
+  environment:
+    HRD_TRUST_PROXY: "true"
+    HRD_DATA_KEY: ${HRD_DATA_KEY:?jalankan scripts/hrd.sh pasang}
+    HRD_BACKUP_DIR: /cadangan
+    HRD_BACKUP_KEEP: ${HRD_BACKUP_KEEP:-14}
+  volumes: ["data:/data", "${HRD_BACKUP_PATH:?jalankan scripts/hrd.sh pasang}:/cadangan"]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+services:
+  hrd:
+    <<: *hrd
+    build: { context: .., dockerfile: docker/hrd.Dockerfile, args: { NODE_IMAGE: "${NODE_IMAGE:-node:22-bookworm-slim}" } }
+  # Cadangan terenkripsi sekali saat mulai, lalu tiap 24 jam.
+  cadangan:
+    <<: *hrd
+    depends_on: { hrd: { condition: service_healthy } }
+    healthcheck: { disable: true }
+    init: true
+    command: ["sh", "-c", "while true; do node --import tsx src/scripts/cadangkan.ts || echo 'CADANGAN GAGAL' >&2; sleep 86400; done"]
+  caddy:
+    image: caddy:2.8
+    ports: ["80:80", "443:443"]
+    environment: { HRD_DOMAIN: "${HRD_DOMAIN:?jalankan scripts/hrd.sh pasang}" }
+    volumes: ["./hrd.Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data"]
+    depends_on: { hrd: { condition: service_healthy } }
+    restart: unless-stopped
+volumes:
+  data:
+  caddy_data:
