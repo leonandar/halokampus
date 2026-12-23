@@ -30,6 +30,9 @@ export interface Settings {
   potonganPerKejadian: number;
   potonganPer10Menit: number;
   topLeaderboard: number;
+  /** Masa simpan jawaban penilaian dan keterlambatan mentah setelah periode ditutup. */
+  retensiPenilaianBulan: number;
+  retensiAuditBulan: number;
   /** Target skor akhir tahun; 0 = cukup mengikuti syarat minimal sub unit. */
   targetTahunan: Record<Key, number>;
 }
@@ -45,6 +48,8 @@ export const DEFAULT_SETTINGS: Settings = {
   potonganPerKejadian: 5,
   potonganPer10Menit: 1,
   topLeaderboard: 10,
+  retensiPenilaianBulan: 12,
+  retensiAuditBulan: 24,
   targetTahunan: { formal: 0, nonformal: 70, komunikasi: 80, teknis: 80, it: 70, kerjasama: 80, ketepatan: 90 },
 };
 

@@ -22,12 +22,19 @@ Buka <http://localhost:4200>. Akun demo: `admin`, `pimpinan`, `demo01` (kepala s
 
 ## Pemakaian sungguhan
 
+Buat kunci enkripsi, lalu isikan sebagai `HRD_DATA_KEY` di `.env`. Simpan salinannya di tempat terpisah dari cadangan; tanpa kunci ini
+alamat, foto, catatan penilaian, dan cadangan tidak dapat dibuka.
+
+```bash
+openssl rand -base64 32
+```
+
 ```bash
 docker compose --profile hrd up -d --build hrd
 ```
 
 ```bash
-docker compose exec hrd pnpm --filter @hk/hrd create-admin -- NIP_ANDA "Nama Admin" 'KataSandiKuat'
+docker compose exec hrd pnpm --filter @hk/hrd create-admin -- NIP_ANDA "Nama Admin" '<kata sandi kuat>'
 ```
 
 Port 4200 hanya terbuka di server itu sendiri. Tambahkan domain HRD ke `docker/Caddyfile`, lalu mulai ulang Caddy
@@ -39,7 +46,7 @@ hrd.domain-anda.ac.id {
 }
 ```
 
-Cadangkan volume `hrd_data` secara rutin; hentikan layanan `hrd` saat menyalin supaya berkasnya konsisten.
+Pencadangan, pemulihan, penggantian kunci, dan pelindungan data pribadi: lihat [HRD-KEAMANAN.md](HRD-KEAMANAN.md).
 
 ## Urutan kerja
 
@@ -95,7 +102,7 @@ Semua pegawai yang sudah masuk dapat melihatnya.
 - Tiap pegawai dinilai 3 rekan, diutamakan satu sub unit, lalu satu kategori, lalu pegawai lain. Beban penilai diratakan.
 - Kepala sub unit menilai anggotanya sebagai atasan. Kepala, dan pegawai di unit tanpa kepala, dinilai oleh pimpinan.
 - Aplikasi tidak menampilkan siapa memberi nilai berapa. Admin hanya melihat jumlah yang sudah diisi. Identitas penilai tetap
-  tersimpan di basis data, jadi batasi akses ke server dan cadangannya.
+  tersimpan di basis data sampai masa simpannya habis, jadi batasi akses ke server dan cadangannya.
 
 ## Hak akses
 

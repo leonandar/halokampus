@@ -7,6 +7,7 @@ import { z, ZodError } from "zod";
 import { HttpError, hashSandi, registerAuth, sandiAcak, type Saya } from "./auth.js";
 import type { Db } from "./db.js";
 import { bukaKembali, hasilPeriode, susunPenugasan, tutupPeriode, type Hasil, type Periode } from "./periode.js";
+import { anonimkan, bersihkan, PRIVASI_VERSI, rencanaBersih } from "./privasi.js";
 import { KEYS, KOMPETENSI, PENDIDIKAN, PERILAKU, peringkat, type Pendidikan } from "./scoring.js";
 import { fokusFakultas, susunRencana } from "./target.js";
 
@@ -27,7 +28,8 @@ const SettingsBody = z.object({
   bobot: perKunci(KEYS, persen).refine((b) => Math.abs(KEYS.reduce((a, k) => a + b[k], 0) - 100) < 1e-6, "Jumlah bobot harus 100"),
   bobotAtasan: persen, penilaiSejawat: z.number().int().min(1).max(10), minSejawat: z.number().int().min(1).max(10),
   skorPendidikan: perKunci(PENDIDIKAN, persen), targetJp: z.number().positive().max(10000), jendelaBulan: z.number().int().min(1).max(120),
-  potonganPerKejadian: persen, potonganPer10Menit: persen, topLeaderboard: z.number().int().min(1).max(100), targetTahunan: perKunci(KEYS, persen),
+  potonganPerKejadian: persen, potonganPer10Menit: persen, topLeaderboard: z.number().int().min(1).max(100),
+  retensiPenilaianBulan: z.number().int().min(12).max(120), retensiAuditBulan: z.number().int().min(12).max(120), targetTahunan: perKunci(KEYS, persen),
 }).strict().refine((s) => s.minSejawat <= s.penilaiSejawat, "Minimal penilai sejawat tidak boleh melebihi jumlah penilai yang ditugaskan");
 const Nilai = z.number().int().min(1).max(5);
 const PenilaianBody = z.object({ periodeId: Id, targetId: Id, jenis: z.enum(["sejawat", "atasan"]), nilai: perKunci(PERILAKU, Nilai), catatan: z.string().trim().max(1000).default("") });
@@ -43,7 +45,10 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
   await app.register(rateLimit, { max: 3000, timeWindow: "1 minute" });
   app.addHook("onSend", async (req, reply) => {
     reply.headers({
-      "content-security-policy": "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "content-security-policy": "default-src 'self'; img-src 'self' data: https://tile.openstreetmap.org; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "permissions-policy": "geolocation=(self), camera=(), microphone=(), payment=(), usb=()",
+      "cross-origin-opener-policy": "same-origin", "cross-origin-resource-policy": "same-origin", "x-frame-options": "DENY",
+      ...(opts.cookieSecure ? { "strict-transport-security": "max-age=31536000" } : {}),
       "x-content-type-options": "nosniff", "referrer-policy": "same-origin",
       // Alamat foto memuat nomor versi, jadi aman disimpan di peramban pengguna.
       "cache-control": req.url.startsWith("/api/foto/") && reply.statusCode === 200 ? "private, max-age=86400" : req.url.startsWith("/api/") ? "no-store" : "no-cache",
@@ -88,6 +93,11 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     return p;
   };
   const melihatSemua = (s: Saya) => s.peran !== "pegawai";
+  /** Mencatat siapa melihat data pribadi orang lain; pembukaan berulang dalam satu jam dicatat sekali. */
+  const catatAkses = (s: Saya, aksi: string, subjek: number | null) => {
+    if (subjek === s.id) return;
+    if (!db.get("SELECT 1 FROM audit WHERE pelaku_id = ? AND aksi = ? AND subjek_id IS ? AND waktu > ?", s.id, aksi, subjek, Date.now() - 3600_000)) db.audit(s.id, aksi, "", subjek);
+  };
   const unitDipimpin = (s: Saya) => db.all<{ id: number }>("SELECT id FROM sub_unit WHERE kepala_id = ?", s.id).map((u) => u.id);
   /** Atasan = kepala sub unit; untuk kepala itu sendiri, atau unit tanpa kepala aktif, atasan = pimpinan fakultas. */
   const bawahan = (s: Saya) => db.all<{ id: number; nama: string; kategori: string; sub_unit: string | null }>(
@@ -108,6 +118,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     periode: db.all("SELECT id, bulan, status FROM periode ORDER BY bulan DESC"),
     foto: Object.fromEntries(db.all<{ id: number; versi: number }>("SELECT pegawai_id AS id, versi FROM foto").map((x) => [x.id, x.versi])),
     pengaturan: db.settings(), unitDipimpin: unitDipimpin(req.saya),
+    privasiPerlu: db.get<{ v: number }>("SELECT privasi_versi AS v FROM pegawai WHERE id = ?", req.saya.id)!.v < PRIVASI_VERSI,
   }));
   app.post("/api/kategori", ADMIN, async (req) => {
     const { nama } = z.object({ nama: teks(80) }).parse(req.body);
@@ -150,6 +161,8 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
   });
 
   // ------------------------------------------------------------ pegawai
+  const catatanUntuk = (periodeId: number, targetId: number, jenis: "sejawat" | "atasan") => db.all<{ periode_id: number; target_id: number; penilai_id: number; jenis: string; catatan: string | Uint8Array }>(
+    "SELECT periode_id, target_id, penilai_id, jenis, catatan FROM penilaian WHERE periode_id = ? AND target_id = ? AND jenis = ? AND selesai = 1 AND catatan <> '' ORDER BY id", periodeId, targetId, jenis).map((c) => db.bukaCatatan(c));
   const KOLOM = `SELECT p.id, p.nip, p.nama, p.kategori_id AS kategoriId, k.nama AS kategori, p.sub_unit_id AS subUnitId, u.nama AS subUnit, u.kepala_id AS kepalaId,
     p.pendidikan, p.jurusan, p.peran, p.dinilai, p.aktif FROM pegawai p JOIN kategori k ON k.id = p.kategori_id LEFT JOIN sub_unit u ON u.id = p.sub_unit_id`;
   type Peg = { id: number; dinilai: number | boolean; aktif: number | boolean; kepalaId: number | null; subUnitId: number | null };
@@ -161,7 +174,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     const { id } = db.run(
       "INSERT INTO pegawai (nip, nama, kategori_id, sub_unit_id, pendidikan, jurusan, peran, dinilai, aktif, password_hash) VALUES (?,?,?,?,?,?,?,?,?,?)",
       b.nip, b.nama, b.kategoriId, b.subUnitId, b.pendidikan, b.jurusan, b.peran, +b.dinilai, +b.aktif, await hashSandi(sandi));
-    db.audit(req.saya.id, "pegawai.tambah", `#${id}`);
+    db.audit(req.saya.id, "pegawai.tambah", `#${id}`, id);
     return { id, sandiAwal: sandi };
   });
   app.put<{ Params: { id: string } }>("/api/pegawai/:id", ADMIN, async (req) => {
@@ -171,7 +184,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     if (!db.run("UPDATE pegawai SET nip=?, nama=?, kategori_id=?, sub_unit_id=?, pendidikan=?, jurusan=?, peran=?, dinilai=?, aktif=? WHERE id=?",
       b.nip, b.nama, b.kategoriId, b.subUnitId, b.pendidikan, b.jurusan, b.peran, +b.dinilai, +b.aktif, id).changes) throw new HttpError(404, "Pegawai tidak ditemukan");
     if (!b.aktif) db.run("DELETE FROM sesi WHERE pegawai_id = ?", id);
-    db.audit(req.saya.id, "pegawai.ubah", `#${id} peran=${b.peran} aktif=${b.aktif}`);
+    db.audit(req.saya.id, "pegawai.ubah", `#${id} peran=${b.peran} aktif=${b.aktif}`, id);
     return { ok: true };
   });
   app.post<{ Params: { id: string } }>("/api/pegawai/:id/reset-sandi", ADMIN, async (req) => {
@@ -179,28 +192,26 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     const sandi = sandiAcak();
     if (!db.run("UPDATE pegawai SET password_hash = ?, wajib_ganti = 1, gagal_masuk = 0, terkunci_sampai = 0 WHERE id = ?", await hashSandi(sandi), id).changes) throw new HttpError(404, "Pegawai tidak ditemukan");
     db.run("DELETE FROM sesi WHERE pegawai_id = ?", id);
-    db.audit(req.saya.id, "pegawai.reset_sandi", `#${id}`);
+    db.audit(req.saya.id, "pegawai.reset_sandi", `#${id}`, id);
     return { sandiAwal: sandi };
   });
-  app.get<{ Params: { id: string } }>("/api/pegawai/:id", async (req) => {
-    const id = Id.parse(req.params.id);
-    const s = req.saya;
+  const profilPegawai = (s: Saya, id: number, maksPeriode: number) => {
     const p = db.get<Peg>(`${KOLOM} WHERE p.id = ?`, id);
     const diriSendiri = id === s.id;
     if (!p || !(diriSendiri || melihatSemua(s) || p.kepalaId === s.id)) throw new HttpError(404, "Pegawai tidak ditemukan");
     const min = db.settings().minSejawat;
     // Pegawai hanya melihat periode yang sudah ditutup dan tanpa rincian asal nilai, agar penilai tidak dapat ditebak.
-    const riwayat = db.all<Periode>("SELECT * FROM periode ORDER BY bulan DESC LIMIT 12").flatMap((per) => {
+    const riwayat = db.all<Periode>("SELECT * FROM periode ORDER BY bulan DESC LIMIT ?", maksPeriode).flatMap((per) => {
       if (per.status === "buka" && (diriSendiri || !(melihatSemua(s) || p.kepalaId === s.id))) return [];
       const h = hasilPeriode(db, per).find((x) => x.pegawaiId === id);
       if (!h) return [];
       const { rinci, ...umum } = h;
       const boleh = per.status === "tutup" && h.jumlahSejawat >= min;
       const catatan = boleh
-        ? db.all<{ catatan: string }>("SELECT catatan FROM penilaian WHERE periode_id = ? AND target_id = ? AND jenis = 'sejawat' AND selesai = 1 AND catatan <> '' ORDER BY catatan", per.id, id).map((c) => c.catatan)
+        ? catatanUntuk(per.id, id, "sejawat").sort((x, y) => x.localeCompare(y, "id")) // urutan pengisian tidak boleh terbaca
         : [];
       const catatanAtasan = per.status === "tutup"
-        ? db.all<{ catatan: string }>("SELECT catatan FROM penilaian WHERE periode_id = ? AND target_id = ? AND jenis = 'atasan' AND catatan <> '' ORDER BY id", per.id, id).map((c) => c.catatan)
+        ? catatanUntuk(per.id, id, "atasan")
         : [];
       return [{ periode: per, ...umum, catatanAtasan, rinci: !diriSendiri && per.status === "tutup" ? rinci : null, catatan }];
     });
@@ -210,24 +221,68 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     const { kategori, pendidikan } = p as unknown as { kategori: string; pendidikan: Pendidikan };
     const target = final ? susunRencana({ bulan: final.periode.bulan, komponen: final.komponen, total: final.total, lengkap: final.lengkap, kategori, pendidikan, pelatihan, kehadiran: hadir ?? null }, db.settings()) : null;
     return { pegawai: rapikan(p), riwayat, pelatihan, target };
+  };
+  app.get<{ Params: { id: string } }>("/api/pegawai/:id", async (req) => {
+    const id = Id.parse(req.params.id);
+    const hasil = profilPegawai(req.saya, id, 12);
+    catatAkses(req.saya, "profil.lihat", id);
+    return hasil;
   });
+  app.post<{ Params: { id: string } }>("/api/pegawai/:id/anonim", ADMIN, async (req) => {
+    await anonimkan(db, Id.parse(req.params.id), req.saya.id);
+    return { ok: true };
+  });
+
+  // ------------------------------------------------------------ hak pegawai atas datanya
+  const aksesData = (id: number) => db.all(
+    `SELECT a.waktu, a.aksi, p.nama AS pelaku FROM audit a LEFT JOIN pegawai p ON p.id = a.pelaku_id
+     WHERE (a.subjek_id = ?1 OR a.aksi = 'peta.lihat') ORDER BY a.id DESC LIMIT 100`, id);
+  app.get("/api/privasi", async (req) => ({
+    versi: PRIVASI_VERSI, ...db.get<object>("SELECT privasi_versi AS dibaca, privasi_waktu AS waktu FROM pegawai WHERE id = ?", req.saya.id), akses: aksesData(req.saya.id),
+  }));
+  app.post("/api/privasi/baca", async (req) => {
+    db.run("UPDATE pegawai SET privasi_versi = ?, privasi_waktu = ? WHERE id = ?", PRIVASI_VERSI, Date.now(), req.saya.id);
+    db.audit(req.saya.id, "privasi.baca", `versi ${PRIVASI_VERSI}`, req.saya.id);
+    return { ok: true };
+  });
+  app.get("/api/privasi/unduh", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req) => {
+    const { id } = req.saya;
+    // Memakai aturan yang sama dengan halaman pegawai: identitas penilai dan hasil sementara tidak ikut.
+    const { target: _t, ...profil } = profilPegawai({ ...req.saya, peran: "pegawai" }, id, 1000);
+    const foto = db.bacaFoto(id);
+    db.audit(id, "privasi.unduh", "", id);
+    return {
+      dibuat: new Date().toISOString(), ...profil, alamat: db.bacaAlamat(id) ?? null, foto: foto ? `data:image/jpeg;base64,${foto.toString("base64")}` : null,
+      keterlambatan: db.all("SELECT p.bulan, h.kali_terlambat AS kaliTerlambat, h.total_menit AS totalMenit FROM kehadiran h JOIN periode p ON p.id = h.periode_id WHERE h.pegawai_id = ? AND p.status = 'tutup' ORDER BY p.bulan", id),
+      penilaianYangAndaBerikan: db.all<{ periode_id: number; target_id: number; penilai_id: number; jenis: string; catatan: string | Uint8Array; bulan: string; dinilai: string }>(
+        "SELECT n.*, p.bulan, t.nama AS dinilai FROM penilaian n JOIN periode p ON p.id = n.periode_id JOIN pegawai t ON t.id = n.target_id WHERE n.penilai_id = ? AND n.selesai = 1 ORDER BY p.bulan, t.nama", id)
+        .map((n) => ({ bulan: n.bulan, dinilai: n.dinilai, jenis: n.jenis, nilai: Object.fromEntries(PERILAKU.map((k) => [k, (n as unknown as Record<string, number>)[k]])), catatan: db.bukaCatatan(n) })),
+      riwayatAkses: aksesData(id),
+    };
+  });
+  app.get("/api/privasi/retensi", ADMIN, async () => ({ rencana: rencanaBersih(db), audit: db.periksaAudit() }));
+  app.post("/api/privasi/bersihkan", ADMIN, async (req) => bersihkan(db, req.saya.id));
+
   // Alamat rumah: dilihat pemiliknya, admin, dan pimpinan; diubah pemiliknya dan admin. Kepala sub unit tidak termasuk.
-  app.get("/api/peta", { config: { peran: ["admin", "pimpinan"] } }, async () => db.all(
-    `SELECT p.id, p.nama, k.nama AS kategori, u.nama AS subUnit, a.alamat, a.lat, a.lng FROM pegawai p JOIN kategori k ON k.id = p.kategori_id
-     LEFT JOIN sub_unit u ON u.id = p.sub_unit_id LEFT JOIN alamat a ON a.pegawai_id = p.id WHERE p.aktif = 1 ORDER BY p.nama`));
+  app.get("/api/peta", { config: { peran: ["admin", "pimpinan"] } }, async (req) => {
+    catatAkses(req.saya, "peta.lihat", null);
+    return db.all<{ id: number }>(`SELECT p.id, p.nama, k.nama AS kategori, u.nama AS subUnit FROM pegawai p JOIN kategori k ON k.id = p.kategori_id
+     LEFT JOIN sub_unit u ON u.id = p.sub_unit_id WHERE p.aktif = 1 ORDER BY p.nama`).map((p) => ({ ...p, ...(db.bacaAlamat(p.id) ?? { alamat: null, lat: null, lng: null }) }));
+  });
   app.get<{ Params: { id: string } }>("/api/alamat/:id", async (req) => {
     const id = Id.parse(req.params.id);
     if (id !== req.saya.id && !melihatSemua(req.saya)) throw new HttpError(403, "Alamat ini tidak dapat Anda lihat");
-    return db.get("SELECT alamat, lat, lng FROM alamat WHERE pegawai_id = ?", id) ?? { alamat: "", lat: null, lng: null };
+    catatAkses(req.saya, "alamat.lihat", id);
+    return db.bacaAlamat(id) ?? { alamat: "", lat: null, lng: null };
   });
   app.put<{ Params: { id: string } }>("/api/alamat/:id", async (req) => {
     const id = Id.parse(req.params.id);
     if (id !== req.saya.id && req.saya.peran !== "admin") throw new HttpError(403, "Anda hanya dapat mengubah alamat Anda sendiri");
     if (!db.get("SELECT 1 FROM pegawai WHERE id = ?", id)) throw new HttpError(404, "Pegawai tidak ditemukan");
     const b = AlamatBody.parse(req.body);
-    if (b.alamat) db.run("INSERT INTO alamat (pegawai_id, alamat, lat, lng) VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET alamat = excluded.alamat, lat = excluded.lat, lng = excluded.lng", id, b.alamat, b.lat, b.lng);
+    if (b.alamat) db.simpanAlamat(id, b);
     else db.run("DELETE FROM alamat WHERE pegawai_id = ?", id);
-    db.audit(req.saya.id, b.alamat ? "alamat.ubah" : "alamat.hapus", `#${id}`); // isi alamat sengaja tidak dicatat
+    db.audit(req.saya.id, b.alamat ? "alamat.ubah" : "alamat.hapus", `#${id}`, id); // isi alamat sengaja tidak dicatat
     return { ok: true };
   });
   const bolehFoto = (s: Saya, id: number) => {
@@ -235,31 +290,31 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     if (!db.get("SELECT 1 FROM pegawai WHERE id = ?", id)) throw new HttpError(404, "Pegawai tidak ditemukan");
   };
   app.get<{ Params: { id: string } }>("/api/foto/:id", async (req, reply) => {
-    const x = db.get<{ data: Uint8Array }>("SELECT data FROM foto WHERE pegawai_id = ?", Id.parse(req.params.id));
+    const x = db.bacaFoto(Id.parse(req.params.id));
     if (!x) throw new HttpError(404, "Foto belum ada");
-    return reply.type("image/jpeg").send(Buffer.from(x.data));
+    return reply.type("image/jpeg").send(x);
   });
   app.put<{ Params: { id: string } }>("/api/foto/:id", async (req) => {
     const id = Id.parse(req.params.id);
     bolehFoto(req.saya, id);
     const b = req.body;
     if (!Buffer.isBuffer(b) || b.length < 100 || b[0] !== 0xff || b[1] !== 0xd8 || b[2] !== 0xff) throw new HttpError(400, "Berkas foto harus JPEG");
-    db.run("INSERT INTO foto (pegawai_id, versi, data) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET versi = excluded.versi, data = excluded.data", id, Date.now(), b);
-    db.audit(req.saya.id, "foto.ubah", `#${id}`);
+    db.simpanFoto(id, b);
+    db.audit(req.saya.id, "foto.ubah", `#${id}`, id);
     return { ok: true };
   });
   app.delete<{ Params: { id: string } }>("/api/foto/:id", async (req) => {
     const id = Id.parse(req.params.id);
     bolehFoto(req.saya, id);
     db.run("DELETE FROM foto WHERE pegawai_id = ?", id);
-    db.audit(req.saya.id, "foto.hapus", `#${id}`);
+    db.audit(req.saya.id, "foto.hapus", `#${id}`, id);
     return { ok: true };
   });
   app.post<{ Params: { id: string } }>("/api/pegawai/:id/pelatihan", ADMIN, async (req) => {
     const id = Id.parse(req.params.id);
     const b = z.object({ nama: teks(200), penyelenggara: z.string().trim().max(150).default(""), tanggal: Tanggal, jp: z.number().int().min(1).max(5000) }).parse(req.body);
     const r = db.run("INSERT INTO pelatihan (pegawai_id, nama, penyelenggara, tanggal, jp) VALUES (?,?,?,?,?)", id, b.nama, b.penyelenggara, b.tanggal, b.jp);
-    db.audit(req.saya.id, "pelatihan.tambah", `#${id} ${b.nama}`);
+    db.audit(req.saya.id, "pelatihan.tambah", `#${id}`, id);
     return { id: r.id };
   });
   app.delete<{ Params: { id: string } }>("/api/pelatihan/:id", ADMIN, async (req) => {
@@ -281,7 +336,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     let penugasan: number | undefined;
     if (req.params.aksi === "tutup") tutupPeriode(db, periodeBuka(p.id));
     else if (req.params.aksi === "susun-penugasan") penugasan = susunPenugasan(db, periodeBuka(p.id));
-    else if (req.params.aksi === "buka-kembali") { if (p.status !== "tutup") throw new HttpError(409, "Periode masih buka"); bukaKembali(db, p); }
+    else if (req.params.aksi === "buka-kembali") { if (p.status !== "tutup") throw new HttpError(409, "Periode masih buka"); if (p.penilaian_dihapus) throw new HttpError(409, "Jawaban penilaian bulan ini sudah dihapus sesuai masa simpan, jadi periodenya tidak dapat dibuka lagi"); bukaKembali(db, p); }
     else throw new HttpError(404, "Aksi tidak dikenal");
     db.audit(req.saya.id, `periode.${req.params.aksi}`, p.bulan);
     return { ok: true, penugasan };
@@ -310,10 +365,10 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
 
   // ------------------------------------------------------------ penilaian sejawat & atasan
   app.get("/api/tugas", async (req) => db.all<Periode>("SELECT * FROM periode WHERE status = 'buka' ORDER BY bulan DESC").map((p) => {
-    const isi = db.all<{ target_id: number; jenis: string; selesai: number; catatan: string }>("SELECT * FROM penilaian WHERE periode_id = ? AND penilai_id = ?", p.id, req.saya.id);
+    const isi = db.all<{ periode_id: number; penilai_id: number; target_id: number; jenis: string; selesai: number; catatan: string | Uint8Array }>("SELECT * FROM penilaian WHERE periode_id = ? AND penilai_id = ?", p.id, req.saya.id);
     const bentuk = (t: { id: number; nama: string; kategori: string; sub_unit: string | null }, jenis: string) => {
-      const n = isi.find((x) => x.target_id === t.id && x.jenis === jenis) as (Record<string, unknown> & { catatan: string; selesai: number }) | undefined;
-      return { targetId: t.id, nama: t.nama, kategori: t.kategori, subUnit: t.sub_unit, jenis, selesai: !!n?.selesai, catatan: n?.catatan ?? "", nilai: n?.selesai ? Object.fromEntries(PERILAKU.map((k) => [k, n[k]])) : null };
+      const n = isi.find((x) => x.target_id === t.id && x.jenis === jenis) as ((typeof isi)[number] & Record<string, unknown>) | undefined;
+      return { targetId: t.id, nama: t.nama, kategori: t.kategori, subUnit: t.sub_unit, jenis, selesai: !!n?.selesai, catatan: n ? db.bukaCatatan(n) : "", nilai: n?.selesai ? Object.fromEntries(PERILAKU.map((k) => [k, n[k]])) : null };
     };
     const rekan = db.all<{ id: number; nama: string; kategori: string; sub_unit: string | null }>(
       `SELECT t.id, t.nama, k.nama AS kategori, u.nama AS sub_unit FROM penilaian n JOIN pegawai t ON t.id = n.target_id JOIN kategori k ON k.id = t.kategori_id
@@ -324,13 +379,14 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     const b = PenilaianBody.parse(req.body);
     const p = periodeBuka(b.periodeId);
     const n = PERILAKU.map((k) => b.nilai[k]);
+    const catatan = db.tutupCatatan(b.catatan, { periode_id: p.id, target_id: b.targetId, penilai_id: req.saya.id, jenis: b.jenis });
     if (b.jenis === "sejawat") {
-      const r = db.run("UPDATE penilaian SET komunikasi=?, teknis=?, it=?, kerjasama=?, catatan=?, selesai=1 WHERE periode_id=? AND target_id=? AND penilai_id=? AND jenis='sejawat'", ...n, b.catatan, p.id, b.targetId, req.saya.id);
+      const r = db.run("UPDATE penilaian SET komunikasi=?, teknis=?, it=?, kerjasama=?, catatan=?, selesai=1 WHERE periode_id=? AND target_id=? AND penilai_id=? AND jenis='sejawat'", ...n, catatan, p.id, b.targetId, req.saya.id);
       if (!r.changes) throw new HttpError(403, "Anda tidak ditugaskan menilai pegawai ini");
     } else {
       if (!bawahan(req.saya).some((t) => t.id === b.targetId)) throw new HttpError(403, "Pegawai ini bukan bawahan Anda");
       db.run(`INSERT INTO penilaian (komunikasi, teknis, it, kerjasama, catatan, selesai, periode_id, target_id, penilai_id, jenis) VALUES (?,?,?,?,?,1,?,?,?,'atasan')
-              ON CONFLICT DO UPDATE SET komunikasi=excluded.komunikasi, teknis=excluded.teknis, it=excluded.it, kerjasama=excluded.kerjasama, catatan=excluded.catatan`, ...n, b.catatan, p.id, b.targetId, req.saya.id);
+              ON CONFLICT DO UPDATE SET komunikasi=excluded.komunikasi, teknis=excluded.teknis, it=excluded.it, kerjasama=excluded.kerjasama, catatan=excluded.catatan`, ...n, catatan, p.id, b.targetId, req.saya.id);
     }
     return { ok: true };
   });
@@ -400,6 +456,6 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
       } : null,
     };
   });
-  app.get("/api/audit", ADMIN, async () => db.all("SELECT a.id, a.waktu, p.nama AS pelaku, a.aksi, a.rincian FROM audit a LEFT JOIN pegawai p ON p.id = a.pelaku_id ORDER BY a.id DESC LIMIT 200"));
+  app.get("/api/audit", ADMIN, async () => db.all("SELECT a.id, a.waktu, p.nama AS pelaku, a.aksi, CASE WHEN s.id IS NULL THEN a.rincian ELSE trim(s.nama || ' ' || a.rincian) END AS rincian FROM audit a LEFT JOIN pegawai p ON p.id = a.pelaku_id LEFT JOIN pegawai s ON s.id = a.subjek_id ORDER BY a.id DESC LIMIT 200"));
   return app;
 }

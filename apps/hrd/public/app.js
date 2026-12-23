@@ -19,7 +19,7 @@ function h(tag, props, ...anak) {
 const JALUR = {
   beranda: "M3 9l7-6 7 6v8h-5v-5H8v5H3z", penilaian: "M6 4H4v13h12V4h-2M7 2.5h6v3H7zM7 11l2 2 4-4", leaderboard: "M3 17v-6h4.5v6M7.5 17V4h5v13M12.5 17V8H17v9M2 17h16", rekap: "M3 4h14v12H3zM3 8.5h14M8 8.5V16",
   pegawai: "M8 9.5a3 3 0 100-6 3 3 0 000 6zM2.5 17c0-3 2.5-5 5.5-5s5.5 2 5.5 5M13 3.800a3 3 0 010 5.400M15 12.5c1.600.8 2.5 2.400 2.5 4.5", subunit: "M4 17V3h8v14M12 8h4v9M2 17h16M7 6.5h2M7 10h2M7 13.5h2",
-  keterlambatan: "M10 17.5a7.5 7.5 0 100-15 7.5 7.5 0 000 15zM10 6v4.5l3 1.800", periode: "M3 5h14v12H3zM3 9h14M7 2.5V6M13 2.5V6", pengaturan: "M3 6h7M14 6h3M12 4v4M3 14h3M10 14h7M8 12v4", menu: "M3 5h14M3 10h14M3 15h14", kunci: "M5 9h10v8H5zM7 9V6.5a3 3 0 016 0V9", keluar: "M8 3H4v14h4M8 10h9M13.5 6.5L17 10l-3.5 3.5",
+  keterlambatan: "M10 17.5a7.5 7.5 0 100-15 7.5 7.5 0 000 15zM10 6v4.5l3 1.800", periode: "M3 5h14v12H3zM3 9h14M7 2.5V6M13 2.5V6", pengaturan: "M3 6h7M14 6h3M12 4v4M3 14h3M10 14h7M8 12v4", menu: "M3 5h14M3 10h14M3 15h14", perisai: "M10 2.5l6 2.2v4.6c0 3.8-2.500 6.700-6 8.200-3.500-1.500-6-4.400-6-8.200V4.700zM7.300 9.800l2 2 3.500-3.800", kunci: "M5 9h10v8H5zM7 9V6.5a3 3 0 016 0V9", keluar: "M8 3H4v14h4M8 10h9M13.5 6.5L17 10l-3.5 3.5",
   peta: "M10 18s6-5.5 6-10A6 6 0 004 8c0 4.5 6 10 6 10zM10 10a2 2 0 100-4 2 2 0 000 4z",
   cek: "M4 10.5l4 4 8-9", silang: "M5 5l10 10M15 5L5 15", naik: "M10 16V4M5 9l5-5 5 5", turun: "M10 4v12M5 11l5 5 5-5" };
 function ikon(nama) {
@@ -203,7 +203,7 @@ async function formAlamat(p) {
   const tulis = (lat, lng) => { titik.value = `${lat.toFixed(6)}, ${lng.toFixed(6)}`; taruh(lat, lng); };
   const lTitik = isian("Koordinat", "titik", { value: awal.lat === null ? "" : `${awal.lat}, ${awal.lng}`, placeholder: "-7.795600, 110.369500", autocomplete: "off", oninput: () => { const t = baca(titik.value); if (t) taruh(...t, true); } }, "Terisi saat Anda mengetuk peta. Bisa juga ditempel dari Google Maps.");
   const titik = lTitik.querySelector("input");
-  const d = h("dialog", { "aria-labelledby": "judul-alamat" }, h("h2", { id: "judul-alamat" }, `Alamat ${p.nama}`), h("p", { class: "redup" }, "Hanya terlihat oleh pemiliknya, admin HRD, dan pimpinan."),
+  const d = h("dialog", { "aria-labelledby": "judul-alamat" }, h("h2", { id: "judul-alamat" }, `Alamat ${p.nama}`), h("p", { class: "redup" }, "Boleh dikosongkan. Dipakai untuk peta alamat pegawai dan hanya terlihat oleh pemiliknya, admin HRD, dan pimpinan."),
     h("form", { onsubmit: aksi(async (e) => {
       const m = medan(e.target), t = m.titik.trim() ? baca(m.titik) : [null, null];
       if (!t) throw new Error("Koordinat belum benar. Contoh: -7.795600, 110.369500");
@@ -481,15 +481,41 @@ const halaman = {
       h("div", { class: "kartu" }, h("h2", {}, "Target akhir tahun"), h("p", { class: "redup" }, "Isi 0 bila cukup mengikuti syarat sub unit. Target pegawai tidak pernah di bawah syarat sub unitnya."), acuan.kompetensi.map((k) => num(k.label, `targetTahunan.${k.key}`, s.targetTahunan[k.key]))),
       h("div", { class: "kartu" }, h("h2", {}, "Skor pendidikan formal"), acuan.pendidikan.map((k) => num(k, `skorPendidikan.${k}`, s.skorPendidikan[k]))),
       h("div", { class: "kartu" }, h("h2", {}, "Penilaian dan aturan lain"), num("Porsi nilai atasan (%)", "bobotAtasan", s.bobotAtasan, "Sisanya porsi sejawat"), num("Penilai sejawat per pegawai", "penilaiSejawat", s.penilaiSejawat, null, { step: 1, min: 1, max: 10 }), num("Minimal penilai agar nilai sejawat dihitung", "minSejawat", s.minSejawat, "Menjaga kerahasiaan penilai", { step: 1, min: 1, max: 10 }),
-        num("Target JP pelatihan untuk skor 100", "targetJp", s.targetJp, null, { min: 1, max: 10000 }), num("Pelatihan dihitung dalam … bulan terakhir", "jendelaBulan", s.jendelaBulan, null, { step: 1, min: 1, max: 120 }), num("Potongan per kejadian terlambat", "potonganPerKejadian", s.potonganPerKejadian), num("Potongan per 10 menit terlambat", "potonganPer10Menit", s.potonganPer10Menit), num("Peringkat yang terlihat oleh pegawai", "topLeaderboard", s.topLeaderboard, null, { step: 1, min: 1 }))), h("button", { class: "utama" }, "Simpan pengaturan"));
+        num("Target JP pelatihan untuk skor 100", "targetJp", s.targetJp, null, { min: 1, max: 10000 }), num("Pelatihan dihitung dalam … bulan terakhir", "jendelaBulan", s.jendelaBulan, null, { step: 1, min: 1, max: 120 }), num("Potongan per kejadian terlambat", "potonganPerKejadian", s.potonganPerKejadian), num("Potongan per 10 menit terlambat", "potonganPer10Menit", s.potonganPer10Menit), num("Peringkat yang terlihat oleh pegawai", "topLeaderboard", s.topLeaderboard, null, { step: 1, min: 1 }),
+        num("Simpan jawaban penilaian (bulan)", "retensiPenilaianBulan", s.retensiPenilaianBulan, null, { step: 1, min: 12, max: 120 }), num("Simpan catatan aktivitas (bulan)", "retensiAuditBulan", s.retensiAuditBulan, null, { step: 1, min: 12, max: 120 }))), h("button", { class: "utama" }, "Simpan pengaturan"));
     hitung(f);
-    const log = await api("GET", "/api/audit");
+    const [log, jaga] = await Promise.all([api("GET", "/api/audit"), api("GET", "/api/privasi/retensi")]), r = jaga.rencana;
+    const lama = [["Jawaban penilaian", r.penilaian], ["Data keterlambatan mentah", r.kehadiran], ["Alamat pegawai nonaktif", r.alamat], ["Foto pegawai nonaktif", r.foto], ["Catatan aktivitas", r.audit]], total = lama.reduce((a, x) => a + x[1], 0);
     return [h("h1", {}, "Pengaturan"), h("p", { class: "redup" }, "Perubahan berlaku untuk periode yang masih buka. Periode yang sudah ditutup tidak berubah."), f, h("br"),
       h("div", { class: "kartu" }, h("h2", {}, "Kategori staf"), h("form", { class: "baris", onsubmit: aksi(async (e) => { await api("POST", "/api/kategori", medan(e.target)); await segarkan(); tampil(); }) }, isian("Kategori baru", "nama", { required: true, maxlength: 80 }), h("button", {}, "Tambah")),
         tabel(["Nama", ""], acuan.kategori.map((k) => h("tr", {}, h("td", {}, k.nama), h("td", {}, h("button", { class: "bahaya", onclick: aksi(async () => { if (!(await yakin("Hapus kategori?", `Kategori ${k.nama} dihapus. Kategori yang masih dipakai pegawai tidak dapat dihapus.`, "Hapus kategori", true))) return; await api("DELETE", `/api/kategori/${k.id}`); await segarkan(); tampil(); }) }, "Hapus")))))),
+      h("section", { class: "kartu" }, h("h2", {}, "Keamanan data"), h("p", {}, jaga.audit.utuh ? lencana("Catatan aktivitas utuh", "ok") : lencana(`Catatan aktivitas #${jaga.audit.rusak} pernah diubah`, "bad"), " ", h("span", { class: "redup" }, `${jaga.audit.jumlah} catatan diperiksa.`)),
+        h("p", {}, total ? "Data berikut sudah melewati masa simpan:" : "Tidak ada data yang melewati masa simpan."), total > 0 && h("dl", { class: "data" }, lama.filter((x) => x[1]).map(([l, v]) => h("div", {}, h("dt", {}, l), h("dd", {}, v)))),
+        total > 0 && h("button", { class: "bahaya", onclick: aksi(async () => { if (!(await yakin("Hapus data kedaluwarsa?", `${total} data dihapus permanen. Skor akhir tetap ada, tetapi periode sebelum ${namaBulan(r.sebelumBulan)} tidak dapat dibuka kembali.`, "Hapus permanen", true))) return; await api("POST", "/api/privasi/bersihkan"); toast("Data kedaluwarsa dihapus"); tampil(); }) }, "Hapus data kedaluwarsa")),
       h("details", { class: "kartu" }, h("summary", {}, "Catatan aktivitas (200 terakhir)"), tabel(["Waktu", "Pelaku", "Aksi", "Rincian"], log.map((a) => h("tr", {}, h("td", {}, new Date(a.waktu).toLocaleString("id-ID")), h("td", {}, a.pelaku ?? "–"), h("td", {}, a.aksi), h("td", {}, a.rincian)))))];
   },
 
+  async privasi() {
+    const d = await api("GET", "/api/privasi"), s = acuan.pengaturan;
+    const NAMA = { "profil.lihat": "Membuka profil dan skor", "alamat.lihat": "Membuka alamat rumah", "peta.lihat": "Membuka peta alamat semua pegawai", "alamat.ubah": "Mengubah alamat", "alamat.hapus": "Menghapus alamat", "foto.ubah": "Mengubah foto", "foto.hapus": "Menghapus foto", "pegawai.tambah": "Membuat akun", "pegawai.ubah": "Mengubah data pegawai", "pegawai.reset_sandi": "Mengatur ulang kata sandi", "pelatihan.tambah": "Menambah pelatihan", "privasi.unduh": "Mengunduh salinan data", "privasi.baca": "Membaca pemberitahuan ini", "sandi.ganti": "Mengganti kata sandi", masuk: "Masuk ke sistem", "masuk.gagal": "Percobaan masuk gagal" };
+    const data = [
+      ["Identitas dan kepegawaian", "Nama, NIP, kategori, sub unit, pendidikan, pelatihan", "Mengelola pegawai dan menghitung kompetensi", "Admin, pimpinan, kepala sub unit"],
+      ["Foto", "Foto yang Anda unggah", "Mengenali rekan yang dinilai", "Semua pegawai yang masuk"],
+      ["Alamat rumah", "Alamat dan titik di peta, bila diisi", "Peta alamat pegawai fakultas", "Anda, admin, dan pimpinan"],
+      ["Penilaian", "Nilai dan catatan dari atasan dan rekan", "Skor bulanan dan saran pengembangan", "Hasil akhir: Anda, admin, pimpinan, kepala sub unit. Nama penilai tidak ditampilkan"],
+      ["Peringkat bulanan", "Nama, foto, dan skor sepuluh besar", "Leaderboard", "Semua pegawai yang masuk"],
+      ["Keterlambatan", "Jumlah dan menit per bulan", "Skor ketepatan waktu", "Admin; hasilnya masuk ke skor"],
+      ["Catatan aktivitas", "Waktu masuk dan siapa membuka data Anda", "Menelusuri penyalahgunaan", "Anda dan admin"],
+    ];
+    const unduh = aksi(async () => { const url = URL.createObjectURL(new Blob([JSON.stringify(await api("GET", "/api/privasi/unduh"), null, 2)], { type: "application/json" })); h("a", { href: url, download: "data-saya.json" }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000); });
+    const perlu = d.dibaca < d.versi;
+    return [h("h1", {}, "Privasi data saya"), duaKolom([
+      h("section", { class: "kartu" }, h("h2", {}, "Data yang disimpan tentang Anda"), h("ul", { class: "orang daftar-data" }, data.map(([l, isi, guna, siapa]) => h("li", {}, h("div", {}, h("b", {}, l), h("div", {}, isi), h("div", { class: "redup" }, `Tujuan: ${guna}. Dapat dilihat: ${siapa}.`)))))),
+      h("section", { class: "kartu" }, h("h2", {}, "Siapa membuka data Anda"), h("p", { class: "redup" }, "Seratus catatan terakhir. Pembukaan berulang oleh orang yang sama dalam satu jam dicatat sekali."), tabel(["Waktu", "Pelaku", "Kegiatan"], d.akses.map((a) => h("tr", {}, h("td", {}, new Date(a.waktu).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })), h("td", {}, a.pelaku ?? "Tidak dikenal"), h("td", {}, NAMA[a.aksi] ?? a.aksi))), "Belum ada catatan."))],
+    [h("section", { class: "gelap" }, h("h2", {}, "Pemberitahuan privasi"), h("p", {}, `Jawaban penilaian dan keterlambatan mentah disimpan ${s.retensiPenilaianBulan} bulan setelah bulan penilaian, catatan aktivitas ${s.retensiAuditBulan} bulan. Skor akhir disimpan selama Anda bekerja. Setelah itu admin dapat menghapusnya.`), h("p", {}, "Alamat, foto, dan catatan penilaian dienkripsi. Mengisi alamat dan foto bersifat pilihan dan dapat dihapus kapan saja."),
+        perlu ? h("button", { onclick: aksi(async () => { await api("POST", "/api/privasi/baca"); await segarkan(); toast("Tercatat, terima kasih"); tampil(); }) }, "Saya sudah membaca") : h("p", {}, ikon("cek"), ` Anda membacanya pada ${new Date(d.waktu).toLocaleDateString("id-ID", { dateStyle: "long" })}.`)),
+      h("section", { class: "kartu" }, h("h2", {}, "Hak Anda"), h("p", {}, "Anda dapat meminta salinan, perbaikan, atau penghapusan data. Untuk memperbaiki nama, NIP, atau pendidikan, hubungi admin HRD."), h("div", { class: "baris" }, h("button", { class: "utama", onclick: unduh }, "Unduh data saya"), h("a", { class: "tombol", href: `#/profil/${saya.id}` }, "Ubah alamat atau foto")))])];
+  },
   async sandi() {
     return [h("div", { class: "kartu masuk" }, h("h1", {}, "Ganti kata sandi"), saya.wajibGanti && h("div", { class: "pesan" }, "Anda masih memakai kata sandi awal. Ganti dulu sebelum melanjutkan."),
       h("form", { onsubmit: aksi(async (e) => { const m = medan(e.target); if (m.baru !== m.ulang) throw new Error("Pengulangan kata sandi tidak sama"); await api("POST", "/api/sandi", { lama: m.lama, baru: m.baru }); saya.wajibGanti = false; toast("Kata sandi diganti"); location.hash = "#/beranda"; tampil(); }) },
@@ -510,7 +536,8 @@ function formPegawai(p) {
     pilih("Kategori staf", "kategoriId", acuan.kategori.map((k) => [String(k.id), k.nama]), p?.kategoriId ?? acuan.kategori[0]?.id), pilih("Sub unit", "subUnitId", [["", "– Belum ditempatkan –"], ...acuan.subUnit.map((u) => [String(u.id), u.nama])], p?.subUnitId),
     pilih("Pendidikan formal terakhir", "pendidikan", acuan.pendidikan.map((x) => [x, x]), p?.pendidikan ?? "SMA/SMK"), isian("Jurusan", "jurusan", { maxlength: 150, value: p?.jurusan }),
     pilih("Hak akses", "peran", [["pegawai", "Pegawai"], ["pimpinan", "Pimpinan fakultas"], ["admin", "Admin HRD"]], p?.peran ?? "pegawai"), h("div", {}, cek("Ikut dinilai", "dinilai", p?.dinilai ?? true), cek("Aktif bekerja", "aktif", p?.aktif ?? true))),
-    h("div", { class: "baris" }, h("button", { class: "utama" }, "Simpan"), tutupTombol(), p && h("button", { type: "button", onclick: aksi(async () => { if (!(await yakin("Atur ulang kata sandi?", `Kata sandi lama ${p.nama} tidak berlaku lagi dan sesi yang sedang berjalan diakhiri.`, "Atur ulang"))) return; const r = await api("POST", `/api/pegawai/${p.id}/reset-sandi`); d.close(); tampilSandi(p.nama, r.sandiAwal); }) }, "Atur ulang kata sandi"))));
+    h("div", { class: "baris" }, h("button", { class: "utama" }, "Simpan"), tutupTombol(), p && h("button", { type: "button", onclick: aksi(async () => { if (!(await yakin("Atur ulang kata sandi?", `Kata sandi lama ${p.nama} tidak berlaku lagi dan sesi yang sedang berjalan diakhiri.`, "Atur ulang"))) return; const r = await api("POST", `/api/pegawai/${p.id}/reset-sandi`); d.close(); tampilSandi(p.nama, r.sandiAwal); }) }, "Atur ulang kata sandi"),
+      p && !p.aktif && !p.nip.startsWith("anonim-") && h("button", { type: "button", class: "bahaya", onclick: aksi(async () => { if (!(await yakin("Hapus data pribadi?", `Nama, NIP, alamat, foto, pelatihan, keterlambatan, dan catatan tentang ${p.nama} dihapus permanen. Skor lamanya tetap ada tanpa nama.`, "Hapus permanen", true))) return; await api("POST", `/api/pegawai/${p.id}/anonim`); d.close(); await segarkan(); tampil(); toast("Data pribadi dihapus"); }) }, "Hapus data pribadi"))));
 }
 async function formSubUnit(u) {
   const pegawai = (await api("GET", "/api/pegawai")).filter((p) => p.aktif && p.peran === "pegawai" || p.id === u?.kepalaId);
@@ -545,13 +572,13 @@ async function tampil() {
     try { isi = await halaman[nama](arg); } finally { if (giliran === urutan) lama?.removeAttribute("aria-busy"); }
     if (giliran !== urutan) return; // pengguna sudah berpindah halaman
     const peran = { admin: "Admin HRD", pimpinan: "Pimpinan", pegawai: "Pegawai" }[saya.peran];
-    const main = h("main", { id: "isi" }, isi);
+    const main = h("main", { id: "isi" }, nama === "beranda" && acuan?.privasiPerlu && h("p", { class: "pesan" }, "Pemberitahuan privasi perlu Anda baca. ", h("a", { href: "#/privasi" }, "Lihat data yang disimpan tentang Anda")), isi);
     const judul = main.querySelector("h1");
     judul?.setAttribute("tabindex", "-1");
     document.title = `${nama === "beranda" ? "Beranda" : judul?.textContent ?? "HRD"} | HRD Fakultas Ilmu Pendidikan`;
     const keluar = aksi(async () => { if (kotor && !(await yakin("Keluar tanpa menyimpan?", "Data keterlambatan yang baru diisi akan hilang.", "Keluar", true))) return; await api("POST", "/api/keluar"); kotor = false; saya = null; acuan = null; tampil(); });
     const tautan = ([k, l]) => h("a", { href: `#/${k}`, "aria-current": nama === k && "page" }, ikon(k), h("span", {}, l));
-    const akun = () => h("div", { class: "akun" }, h("div", { class: "siapa" }, foto(saya.id, saya.nama), h("div", {}, h("b", {}, saya.nama), h("small", {}, peran))), !saya.wajibGanti && h("a", { href: "#/sandi", "aria-current": nama === "sandi" && "page" }, ikon("kunci"), h("span", {}, "Ganti kata sandi")), h("button", { onclick: keluar }, ikon("keluar"), h("span", {}, "Keluar")));
+    const akun = () => h("div", { class: "akun" }, h("div", { class: "siapa" }, foto(saya.id, saya.nama), h("div", {}, h("b", {}, saya.nama), h("small", {}, peran))), !saya.wajibGanti && h("a", { href: "#/privasi", "aria-current": nama === "privasi" && "page" }, ikon("perisai"), h("span", {}, "Privasi data saya")), !saya.wajibGanti && h("a", { href: "#/sandi", "aria-current": nama === "sandi" && "page" }, ikon("kunci"), h("span", {}, "Ganti kata sandi")), h("button", { onclick: keluar }, ikon("keluar"), h("span", {}, "Keluar")));
     const pendek = (k, l) => (k === "rekap" ? "Rekap" : l);
     const kelola = lihatSemua() ? menu.filter((m) => KELOLA.includes(m[0])) : [], kerja = menu.filter((m) => !kelola.includes(m));
     const daftarMenu = () => [h("div", { class: "grup" }, kerja.map(tautan)), kelola.length > 0 && h("div", { class: "grup" }, h("small", {}, "Kelola"), kelola.map(tautan))];

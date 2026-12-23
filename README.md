@@ -18,6 +18,7 @@ ia berada di atas sistem PMB dan, selama penelitian, memakai mock API berdata `D
 | [`docs/RBAC-MATRIX.md`](docs/RBAC-MATRIX.md) | Matriks hak akses teramati (rute × peran) |
 | [`docs/RENCANA.md`](docs/RENCANA.md) | Rencana & status fase |
 | [`docs/HRD.md`](docs/HRD.md) | Sistem HRD Fakultas Ilmu Pendidikan (aplikasi terpisah di `apps/hrd`) |
+| [`docs/HRD-KEAMANAN.md`](docs/HRD-KEAMANAN.md) | Rancangan basis data, keamanan, dan pelindungan data pribadi sistem HRD |
 | [`docs/screenshots/`](docs/screenshots) | Tangkapan layar (dibuat otomatis oleh uji E2E) |
 
 Status: **Fase 4 (pengerasan & dokumentasi)** selesai — seluruh fase rencana awal. Panduan pengguna per peran dan instalasi server lengkap disusun pada Fase 4.

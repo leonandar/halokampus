@@ -9,7 +9,10 @@
     "start": "tsx src/server.ts",
     "typecheck": "tsc -p tsconfig.json",
     "create-admin": "tsx src/scripts/create-admin.ts",
-    "seed:demo": "tsx src/scripts/seed-demo.ts"
+    "seed:demo": "tsx src/scripts/seed-demo.ts",
+    "cadangkan": "tsx src/scripts/cadangkan.ts",
+    "pulihkan": "tsx src/scripts/pulihkan.ts",
+    "putar-kunci": "tsx src/scripts/putar-kunci.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.1.5",

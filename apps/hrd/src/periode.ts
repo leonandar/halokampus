@@ -1,7 +1,7 @@
 import type { Db } from "./db.js";
 import { bagiPenilai, hitungSkor, type Key, type Pendidikan, type Ratings, type ScoreResult } from "./scoring.js";
 
-export interface Periode { id: number; bulan: string; status: "buka" | "tutup" }
+export interface Periode { id: number; bulan: string; status: "buka" | "tutup"; penilaian_dihapus?: number }
 export interface Hasil extends ScoreResult {
   pegawaiId: number; nama: string; nip: string;
   kategoriId: number; kategori: string; subUnitId: number | null; subUnit: string | null; kepalaId: number | null;

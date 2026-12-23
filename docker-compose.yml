@@ -96,8 +96,11 @@ services:
       HRD_HOST: 0.0.0.0
       HRD_DB_PATH: /data/hrd.sqlite
       HRD_TRUST_PROXY: "true"
+      # Wajib: `openssl rand -base64 32`. Simpan salinannya terpisah dari cadangan (docs/HRD-KEAMANAN.md).
+      HRD_DATA_KEY: ${HRD_DATA_KEY:-}
       HRD_COOKIE_SECURE: ${HRD_COOKIE_SECURE:-true}
     volumes: [hrd_data:/data]
+    security_opt: ["no-new-privileges:true"]
     ports: ["127.0.0.1:4200:4200"]
     restart: unless-stopped
 volumes:
