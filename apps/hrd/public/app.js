@@ -385,7 +385,7 @@ const halaman = {
     gambar();
     const aktif = daftar.filter((p) => p.aktif);
     return [h("div", { class: "pembuka" }, h("h1", {}, "Pegawai"), h("dl", { class: "deret-jumlah" }, jumlah("pegawai", "Pegawai aktif", aktif.length), jumlah("penilaian", "Dinilai", aktif.filter((p) => p.dinilai).length), jumlah("subunit", "Belum ada sub unit", aktif.filter((p) => p.dinilai && !p.subUnit).length))),
-      h("div", { class: "baris" }, cari, kat, unit, admin() && h("button", { class: "utama", onclick: () => formPegawai() }, "Tambah pegawai")), status, wadah];
+      h("div", { class: "baris" }, cari, kat, unit, admin() && h("button", { onclick: () => formImpor() }, "Impor data"), admin() && h("button", { class: "utama", onclick: () => formPegawai() }, "Tambah pegawai")), status, wadah];
   },
 
   async peta() {
@@ -525,6 +525,33 @@ const halaman = {
 
 function tampilSandi(nama, sandi) {
   dialog("Kata sandi awal", h("p", {}, `Berikan kepada ${nama}. Kata sandi ini hanya ditampilkan sekali dan wajib diganti saat masuk pertama.`), h("code", { class: "sandi" }, sandi), h("br"), h("button", { class: "utama", onclick: (e) => e.target.closest("dialog").close() }, "Sudah dicatat"));
+}
+/** Berkas akun awal; rumus ="…" menjaga angka nol dan digit panjang NIP di Excel. */
+function unduhAkun(akun) {
+  const isi = ["NIP,Nama,Kata sandi awal", ...akun.map((a) => `"=""${a.nip.replace(/"/g, "")}""","${a.nama.replace(/"/g, '""').replace(/^[=+@-]/, "'$&")}","=""${a.sandi}"""`)].join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", isi], { type: "text/csv" }));
+  h("a", { href: url, download: "akun-awal-hrd.csv" }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+function formImpor() {
+  const hasil = h("div", { role: "status" }), teks = h("textarea", { name: "teks", rows: 7, required: true, placeholder: "NIP\tNama\tPendidikan\tKategori\tSub unit", oninput: () => { hasil.replaceChildren(); simpan.disabled = true; } });
+  const simpan = h("button", { type: "button", class: "utama", disabled: true, onclick: aksi(async () => {
+    const r = await api("POST", "/api/pegawai/impor", { teks: teks.value, uji: false });
+    d.close(); await segarkan(); tampil();
+    if (!r.akun.length) return toast(`${r.diperbarui} pegawai diperbarui`);
+    let diunduh = false;
+    const a = dialog(`${r.akun.length} akun dibuat`, h("p", {}, "Unduh kata sandi awalnya sekarang. Daftar ini hanya tersedia sekali dan setiap orang wajib menggantinya saat pertama masuk."), h("p", { class: "redup" }, "Bagikan kepada masing-masing pegawai, bukan di grup, lalu hapus berkasnya."),
+      h("div", { class: "baris" }, h("button", { class: "utama", onclick: () => { unduhAkun(r.akun); diunduh = true; } }, "Unduh kata sandi awal"), h("button", { onclick: aksi(async () => { if (diunduh || (await yakin("Tutup tanpa mengunduh?", "Kata sandi awal tidak dapat ditampilkan lagi. Anda harus mengatur ulang kata sandi satu per satu.", "Tutup", true))) a.close(); }) }, "Selesai")));
+    a.addEventListener("cancel", (e) => { if (!diunduh) e.preventDefault(); });
+  }) }, "Simpan");
+  const d = dialog("Impor data pegawai", h("form", { class: "impor", onsubmit: aksi(async () => {
+    const r = await api("POST", "/api/pegawai/impor", { teks: teks.value, uji: true });
+    simpan.disabled = r.galat.length > 0 || r.baru + r.diperbarui === 0;
+    hasil.replaceChildren(h("dl", { class: "data rapat" }, [["Pegawai baru", r.baru], ["Diperbarui", r.diperbarui], ["Tidak berubah", r.tetap], ["Bermasalah", r.galat.length]].map(([l, v]) => h("div", {}, h("dt", {}, l), h("dd", {}, v)))),
+      ...[r.tanpaKategori > 0 && h("p", { class: "redup" }, `${r.tanpaKategori} pegawai baru tanpa kategori akan masuk ke "Lainnya".`), r.tanpaSubUnit > 0 && h("p", { class: "redup" }, `${r.tanpaSubUnit} pegawai baru belum punya sub unit, jadi belum ada syarat minimal dan atasan penilainya pimpinan.`),
+        r.galat.length > 0 && h("div", { class: "pesan bad" }, h("b", {}, "Perbaiki dulu baris ini:"), h("ul", {}, r.galat.slice(0, 20).map((g) => h("li", {}, `Baris ${g.baris}: ${g.pesan}`))), r.galat.length > 20 && `dan ${r.galat.length - 20} baris lain`)].filter(Boolean));
+  }) }, h("p", {}, "Salin tabel dari Excel atau Google Sheets beserta judul kolomnya, lalu tempel di sini."), h("p", { class: "redup" }, "Dibaca: NIP, Nama, Pendidikan, Jurusan, Kategori, Sub unit. Kolom lain tidak disimpan. NIP yang sudah terdaftar akan diperbarui; sel kosong tidak menghapus isi lama."),
+    h("label", {}, "Tabel pegawai", teks), h("label", {}, "Atau pilih berkas CSV", h("input", { type: "file", accept: ".csv,.tsv,.txt", onchange: async (e) => { const f = e.target.files[0]; if (f) { teks.value = await f.text(); teks.dispatchEvent(new Event("input")); } } })),
+    hasil, h("div", { class: "baris" }, h("button", {}, "Periksa"), simpan, tutupTombol())));
 }
 function formPegawai(p) {
   const d = dialog(p ? "Ubah pegawai" : "Tambah pegawai", h("form", { onsubmit: aksi(async (e) => {

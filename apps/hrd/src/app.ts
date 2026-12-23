@@ -7,6 +7,7 @@ import { z, ZodError } from "zod";
 import { HttpError, hashSandi, registerAuth, sandiAcak, type Saya } from "./auth.js";
 import type { Db } from "./db.js";
 import { bukaKembali, hasilPeriode, susunPenugasan, tutupPeriode, type Hasil, type Periode } from "./periode.js";
+import { imporPegawai } from "./impor.js";
 import { anonimkan, bersihkan, PRIVASI_VERSI, rencanaBersih } from "./privasi.js";
 import { KEYS, KOMPETENSI, PENDIDIKAN, PERILAKU, peringkat, type Pendidikan } from "./scoring.js";
 import { fokusFakultas, susunRencana } from "./target.js";
@@ -176,6 +177,10 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
       b.nip, b.nama, b.kategoriId, b.subUnitId, b.pendidikan, b.jurusan, b.peran, +b.dinilai, +b.aktif, await hashSandi(sandi));
     db.audit(req.saya.id, "pegawai.tambah", `#${id}`, id);
     return { id, sandiAwal: sandi };
+  });
+  app.post("/api/pegawai/impor", ADMIN, async (req) => {
+    const b = z.object({ teks: z.string().min(1, "Tempel tabelnya dulu").max(500_000), uji: z.boolean() }).strict().parse(req.body);
+    return imporPegawai(db, b.teks, b.uji, req.saya.id);
   });
   app.put<{ Params: { id: string } }>("/api/pegawai/:id", ADMIN, async (req) => {
     const id = Id.parse(req.params.id);

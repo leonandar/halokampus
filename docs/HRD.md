@@ -51,12 +51,23 @@ Pencadangan, pemulihan, penggantian kunci, dan pelindungan data pribadi: lihat [
 ## Urutan kerja
 
 1. **Sub unit**: buat sub unit dan lokasinya, isi syarat minimal tujuh kompetensi.
-2. **Pegawai**: tambahkan pegawai, kategori, sub unit, dan pendidikan. Kata sandi awal muncul sekali. Lalu tetapkan kepala tiap sub unit.
+2. **Pegawai**: tambahkan satu per satu, atau pakai **Impor data** untuk menempel tabel dari Excel/Google Sheets. Kata sandi awal muncul sekali. Lalu tetapkan kepala tiap sub unit.
 3. **Profil pegawai**: catat pelatihan beserta jam pelajarannya (JP).
 4. **Periode**: buka bulan penilaian. Penilai sejawat dibagi otomatis.
 5. Pegawai, kepala sub unit, dan pimpinan mengisi menu **Penilaian**.
 6. **Keterlambatan**: isi tabel atau tempel rekap mesin presensi.
 7. **Periode → Tutup dan terbitkan**: hasil dibekukan, pegawai melihat skor dan leaderboard.
+
+## Impor data pegawai
+
+Menu **Pegawai → Impor data** (admin) menerima tabel tempelan atau CSV dengan judul kolom di baris pertama.
+
+- Wajib: `NIP`, `Nama`, dan `Pendidikan` untuk pegawai baru. Pilihan: `Jurusan`, `Kategori`, `Sub unit`. Kolom lain diabaikan dan tidak disimpan.
+- Jenjang seperti `S-1`, `D-4`, dan `SLTA` disesuaikan otomatis. Kategori dan sub unit harus sudah ada di sistem.
+- **Periksa** menunjukkan hasilnya tanpa menyimpan. Bila ada satu baris bermasalah, tidak ada yang disimpan.
+- NIP yang sudah ada diperbarui, jadi kategori dan sub unit dapat dilengkapi dengan mengimpor ulang. Sel kosong tidak menghapus isi lama, dan
+  hak akses tidak pernah diubah lewat impor.
+- Kata sandi awal pegawai baru diunduh sekali. Jangan menyimpan berkas data pegawai di repositori ini.
 
 ## Cara menghitung skor (0–100)
 

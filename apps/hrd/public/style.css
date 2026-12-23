@@ -152,3 +152,4 @@ dialog .baris button { flex: none; }
 @media (max-width: 640px) { th.n { white-space: normal; } td input { min-width: 68px; padding-inline: .5rem; } .baris label { flex: 1 1 100%; } .baris .cek { flex: none; } .nama-foto { gap: .5rem; } .deret-jumlah { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .papan-skor td .foto { display: none; } .tata .deret-pil { grid-template-columns: 1fr; } .podium .foto.besar-foto { font-size: 3.4rem; padding-bottom: 5rem; } .podium img.foto.besar-foto { padding: 0; } }
 .daftar-data li { display: block; } .gelap p .ikon { vertical-align: -3px; } .gelap > p + button { margin-top: .75rem; }
+.impor textarea { font-size: .85rem; white-space: pre; overflow: auto; }
