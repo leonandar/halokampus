@@ -20,7 +20,9 @@ export const PENDIDIKAN = ["SD", "SMP", "SMA/SMK", "D1", "D2", "D3", "D4/S1", "S
 export type Pendidikan = (typeof PENDIDIKAN)[number];
 
 export interface Settings {
+  /** Bobot tendik; dosen memakai bobotDosen. */
   bobot: Record<Key, number>;
+  bobotDosen: Record<Key, number>;
   bobotAtasan: number; // persen; sisanya sejawat
   penilaiSejawat: number;
   minSejawat: number;
@@ -39,6 +41,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   bobot: { formal: 10, nonformal: 10, komunikasi: 15, teknis: 25, it: 10, kerjasama: 15, ketepatan: 15 },
+  bobotDosen: { formal: 15, nonformal: 15, komunikasi: 20, teknis: 25, it: 10, kerjasama: 10, ketepatan: 5 },
   bobotAtasan: 60,
   penilaiSejawat: 3,
   minSejawat: 2,
@@ -52,6 +55,9 @@ export const DEFAULT_SETTINGS: Settings = {
   retensiAuditBulan: 24,
   targetTahunan: { formal: 0, nonformal: 70, komunikasi: 80, teknis: 80, it: 70, kerjasama: 80, ketepatan: 90 },
 };
+
+export type Kelompok = "tendik" | "dosen";
+export const untukKelompok = (s: Settings, kelompok: Kelompok): Settings => (kelompok === "dosen" ? { ...s, bobot: s.bobotDosen } : s);
 
 export interface ScoreInput {
   pendidikan: Pendidikan;
@@ -113,7 +119,7 @@ export function hitungSkor(input: ScoreInput, s: Settings): ScoreResult {
   return {
     komponen,
     total: bobot > 0 ? round(jumlah / bobot, 2) : null,
-    lengkap: komponen.every((k) => k.skor !== null),
+    lengkap: komponen.every((k) => k.skor !== null || s.bobot[k.key] === 0), // kompetensi berbobot 0 tidak wajib ada datanya
     jumlahSejawat: input.sejawat.length,
     rinci,
   };

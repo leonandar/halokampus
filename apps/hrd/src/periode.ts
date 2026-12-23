@@ -1,5 +1,5 @@
 import type { Db } from "./db.js";
-import { bagiPenilai, hitungSkor, type Key, type Pendidikan, type Ratings, type ScoreResult } from "./scoring.js";
+import { bagiPenilai, hitungSkor, untukKelompok, type Kelompok, type Key, type Pendidikan, type Ratings, type ScoreResult } from "./scoring.js";
 
 export interface Periode { id: number; bulan: string; status: "buka" | "tutup"; penilaian_dihapus?: number }
 export interface Hasil extends ScoreResult {
@@ -7,7 +7,7 @@ export interface Hasil extends ScoreResult {
   kategoriId: number; kategori: string; subUnitId: number | null; subUnit: string | null; kepalaId: number | null;
 }
 interface Baris {
-  id: number; nama: string; nip: string; pendidikan: Pendidikan; kategori_id: number; kategori: string;
+  id: number; nama: string; nip: string; pendidikan: Pendidikan; kategori_id: number; kategori: string; kelompok: Kelompok;
   sub_unit_id: number | null; sub_unit: string | null; kepala_id: number | null; minimum: string | null;
 }
 
@@ -22,7 +22,7 @@ function hitungLangsung(db: Db, p: Periode): Hasil[] {
   const s = db.settings();
   const { dari, sampai } = jendela(p.bulan, s.jendelaBulan);
   const pegawai = db.all<Baris>(
-    `SELECT p.id, p.nama, p.nip, p.pendidikan, p.kategori_id, k.nama AS kategori, p.sub_unit_id,
+    `SELECT p.id, p.nama, p.nip, p.pendidikan, p.kategori_id, k.nama AS kategori, k.kelompok, p.sub_unit_id,
             u.nama AS sub_unit, u.kepala_id, u.minimum
      FROM pegawai p JOIN kategori k ON k.id = p.kategori_id LEFT JOIN sub_unit u ON u.id = p.sub_unit_id
      WHERE p.aktif = 1 AND p.dinilai = 1 ORDER BY p.nama`);
@@ -43,7 +43,7 @@ function hitungLangsung(db: Db, p: Periode): Hasil[] {
         atasan: punya.filter((n) => n.jenis === "atasan"), sejawat: punya.filter((n) => n.jenis === "sejawat"),
         kehadiran: h ? { kaliTerlambat: h.k, totalMenit: h.m } : null,
         minimum: JSON.parse(r.minimum ?? "{}") as Partial<Record<Key, number>>,
-      }, s),
+      }, untukKelompok(s, r.kelompok)),
     };
   });
 }

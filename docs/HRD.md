@@ -63,7 +63,7 @@ Pencadangan, pemulihan, penggantian kunci, dan pelindungan data pribadi: lihat [
 - Dosen memakai kategori **Dosen**, dengan program studi sebagai sub unit dan koordinator prodi sebagai kepala sub unit.
 - Tiap kategori termasuk kelompok *tendik* atau *dosen*. Leaderboard dipisah per kelompok karena jenjang pendidikan awalnya jauh berbeda.
   Pegawai hanya melihat kelompoknya; admin dan pimpinan dapat memilih.
-- Bobot, target, dan aturan keterlambatan masih sama untuk kedua kelompok. Tujuh kompetensi ini tidak mengukur pengajaran, penelitian, dan
+- Bobot dosen dan tendik terpisah. Target tahunan dan aturan potongan keterlambatan sama untuk keduanya. Tujuh kompetensi ini tidak mengukur pengajaran, penelitian, dan
   pengabdian, jadi tidak menggantikan BKD atau SKP.
 
 ## Impor data pegawai
@@ -82,13 +82,14 @@ Menu **Pegawai → Impor data** (admin) menerima tabel tempelan atau CSV dengan 
 
 Semua angka di bawah adalah **nilai awal usulan**, bukan ketentuan resmi fakultas. Ubah di menu Pengaturan.
 
-| Kompetensi | Bobot | Sumber |
-|---|---|---|
-| Pendidikan formal | 10 | SD 30, SMP 45, SMA/SMK 60, D1 65, D2 70, D3 75, D4/S1 85, S2 95, S3 100 |
-| Pendidikan nonformal | 10 | total JP 36 bulan terakhir ÷ 60 × 100, maksimal 100 |
-| Komunikasi / Teknis / IT / Kerja sama | 15 / 25 / 10 / 15 | 60% nilai atasan + 40% rata-rata sejawat; skala 1–5 dikali 20 |
-| Ketepatan waktu | 15 | 100 − 5 per kejadian terlambat − 1 per 10 menit |
+| Kompetensi | Tendik | Dosen | Sumber |
+|---|---|---|---|
+| Pendidikan formal | 10 | 15 | SD 30, SMP 45, SMA/SMK 60, D1 65, D2 70, D3 75, D4/S1 85, S2 95, S3 100 |
+| Pendidikan nonformal | 10 | 15 | total JP 36 bulan terakhir ÷ 60 × 100, maksimal 100 |
+| Komunikasi / Teknis / IT / Kerja sama | 15 / 25 / 10 / 15 | 20 / 25 / 10 / 10 | 60% nilai atasan + 40% rata-rata sejawat; skala 1–5 dikali 20 |
+| Ketepatan waktu | 15 | 5 | 100 − 5 per kejadian terlambat − 1 per 10 menit |
 
+- Kompetensi berbobot 0 tidak dihitung dan datanya boleh kosong, misalnya keterlambatan dosen bila tidak dipantau.
 - Total = rata-rata tertimbang. Data yang belum ada tidak dianggap nol, tetapi pegawainya belum masuk leaderboard.
 - Nilai sejawat dihitung bila ada minimal 2 penilai. Bila hanya salah satu sumber (atasan atau sejawat) tersedia, sumber itu dipakai penuh.
 - Skor sama mendapat peringkat sama. Periode tertutup tidak berubah meski bobot atau syarat diubah.

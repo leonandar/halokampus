@@ -9,7 +9,7 @@ import type { Db } from "./db.js";
 import { bukaKembali, hasilPeriode, susunPenugasan, tutupPeriode, type Hasil, type Periode } from "./periode.js";
 import { imporPegawai } from "./impor.js";
 import { anonimkan, bersihkan, PRIVASI_VERSI, rencanaBersih } from "./privasi.js";
-import { KEYS, KOMPETENSI, PENDIDIKAN, PERILAKU, peringkat, type Pendidikan } from "./scoring.js";
+import { KEYS, KOMPETENSI, PENDIDIKAN, PERILAKU, peringkat, untukKelompok, type Pendidikan } from "./scoring.js";
 import { fokusFakultas, susunRencana } from "./target.js";
 
 const teks = (max = 150) => z.string().trim().min(1, "Wajib diisi").max(max);
@@ -26,8 +26,9 @@ const PegawaiBody = z.object({
 const AlamatBody = z.object({ alamat: z.string().trim().max(300), lat: z.number().min(-90).max(90).nullable(), lng: z.number().min(-180).max(180).nullable() }).strict()
   .refine((a) => (a.lat === null) === (a.lng === null), "Titik lokasi tidak lengkap").refine((a) => a.alamat || a.lat === null, "Isi alamat untuk titik lokasi ini");
 const SubUnitBody = z.object({ nama: teks(), lokasi: z.string().trim().max(150).default(""), kepalaId: Id.nullable(), minimum: perKunci(KEYS, persen) });
+const Bobot = perKunci(KEYS, persen).refine((b) => Math.abs(KEYS.reduce((a, k) => a + b[k], 0) - 100) < 1e-6, "Jumlah bobot harus 100");
 const SettingsBody = z.object({
-  bobot: perKunci(KEYS, persen).refine((b) => Math.abs(KEYS.reduce((a, k) => a + b[k], 0) - 100) < 1e-6, "Jumlah bobot harus 100"),
+  bobot: Bobot, bobotDosen: Bobot,
   bobotAtasan: persen, penilaiSejawat: z.number().int().min(1).max(10), minSejawat: z.number().int().min(1).max(10),
   skorPendidikan: perKunci(PENDIDIKAN, persen), targetJp: z.number().positive().max(10000), jendelaBulan: z.number().int().min(1).max(120),
   potonganPerKejadian: persen, potonganPer10Menit: persen, topLeaderboard: z.number().int().min(1).max(100),
@@ -226,7 +227,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     const final = riwayat.find((r) => r.periode.status === "tutup");
     const hadir = final && db.get<{ kaliTerlambat: number; totalMenit: number }>("SELECT kali_terlambat AS kaliTerlambat, total_menit AS totalMenit FROM kehadiran WHERE periode_id = ? AND pegawai_id = ?", final.periode.id, id);
     const { kategori, pendidikan } = p as unknown as { kategori: string; pendidikan: Pendidikan };
-    const target = final ? susunRencana({ bulan: final.periode.bulan, komponen: final.komponen, total: final.total, lengkap: final.lengkap, kategori, pendidikan, pelatihan, kehadiran: hadir ?? null }, db.settings()) : null;
+    const target = final ? susunRencana({ bulan: final.periode.bulan, komponen: final.komponen, total: final.total, lengkap: final.lengkap, kategori, pendidikan, pelatihan, kehadiran: hadir ?? null }, untukKelompok(db.settings(), kelompokKategori().get(final.kategoriId) ?? "tendik")) : null;
     return { pegawai: rapikan(p), riwayat, pelatihan, target };
   };
   app.get<{ Params: { id: string } }>("/api/pegawai/:id", async (req) => {
@@ -460,7 +461,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
         periode: akhir.p, lengkap: lengkap.length, jumlah: akhir.h.length, memenuhi: lengkap.filter((h) => !kurang(h).length).length,
         kompetensi: KEYS.map((key) => ({ key, memenuhi: lengkap.filter((h) => h.komponen.find((k) => k.key === key)!.memenuhi).length })),
         sebaran: { memenuhi: jumlahKurang.filter((x) => x === 0).length, sedikit: jumlahKurang.filter((x) => x === 1 || x === 2).length, banyak: jumlahKurang.filter((x) => x > 2).length },
-        fokus: fokusFakultas(akhir.p.bulan, lengkap.map((h) => h.komponen), db.settings()),
+        fokus: fokusFakultas(akhir.p.bulan, lengkap.map((h) => h.komponen), db.settings(), (i) => untukKelompok(db.settings(), milik.get(lengkap[i]!.kategoriId) ?? "tendik").bobot),
         unit, teratas: teratas("tendik"), teratasDosen: teratas("dosen"),
         perhatian: lengkap.map((h) => ({ pegawaiId: h.pegawaiId, nama: h.nama, subUnit: h.subUnit, total: h.total!, kurang: kurang(h) })).filter((h) => h.kurang.length).sort((a, b) => b.kurang.length - a.kurang.length || a.total - b.total).slice(0, 5),
       } : null,

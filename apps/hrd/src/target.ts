@@ -95,10 +95,10 @@ const PROGRAM: Record<Key, string> = {
   kerjasama: "Tetapkan satu kegiatan lintas unit tiap triwulan dan bahas hasilnya bersama kepala unit.",
   ketepatan: "Tinjau jadwal giliran dan kendala perjalanan bersama kepala unit sebelum memberi sanksi.",
 };
-export function fokusFakultas(bulan: string, hasil: Komponen[][], s: Settings) {
+export function fokusFakultas(bulan: string, hasil: Komponen[][], s: Settings, bobot: (i: number) => Settings["bobot"] = () => s.bobot) {
   const butir = KEYS.map((key) => {
-    const kurang = hasil.flatMap((h) => h.filter((k) => k.key === key && k.skor !== null)).map((k) => targetKompetensi(k, s) - k.skor!).filter((x) => x > 0);
-    return { key, jumlah: kurang.length, rataSelisih: kurang.length ? bulat(kurang.reduce((a, b) => a + b, 0) / kurang.length) : 0, saran: PROGRAM[key], bobot: kurang.reduce((a, b) => a + b, 0) * s.bobot[key] };
+    const kurang = hasil.flatMap((h, i) => h.filter((k) => k.key === key && k.skor !== null).map((k) => ({ selisih: targetKompetensi(k, s) - k.skor!, bobot: bobot(i)[key] }))).filter((x) => x.selisih > 0);
+    return { key, jumlah: kurang.length, rataSelisih: kurang.length ? bulat(kurang.reduce((a, b) => a + b.selisih, 0) / kurang.length) : 0, saran: PROGRAM[key], bobot: kurang.reduce((a, b) => a + b.selisih * b.bobot, 0) };
   }).filter((b) => b.jumlah).sort((a, b) => b.bobot - a.bobot).slice(0, 3).map(({ bobot: _b, ...x }) => x);
-  return { ...horizon(bulan), pegawai: hasil.length, tercapai: hasil.filter((h) => h.every((k) => k.skor !== null && k.skor >= targetKompetensi(k, s))).length, butir };
+  return { ...horizon(bulan), pegawai: hasil.length, tercapai: hasil.filter((h) => h.every((k) => k.skor === null || k.skor >= targetKompetensi(k, s))).length, butir };
 }

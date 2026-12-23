@@ -472,13 +472,14 @@ const halaman = {
 
   async pengaturan() {
     const s = acuan.pengaturan, num = (l, name, v, b, p = {}) => isian(l, name, { type: "number", step: "any", min: 0, max: 100, required: true, value: v, ...p }, b);
-    const jumlah = h("b"), hitung = (f) => { const t = acuan.kompetensi.reduce((a, k) => a + Number(f.elements[`bobot.${k.key}`].value), 0); jumlah.textContent = `Jumlah bobot: ${angka(t, 0)} (harus 100)`; jumlah.className = Math.abs(t - 100) < 1e-6 ? "" : "kurang"; };
+    const jumlah = { bobot: h("b"), bobotDosen: h("b") }, hitung = (f) => { for (const [g, el] of Object.entries(jumlah)) { const t = acuan.kompetensi.reduce((a, k) => a + Number(f.elements[`${g}.${k.key}`].value), 0); el.textContent = `Jumlah bobot: ${angka(t, 0)} (harus 100)`; el.className = Math.abs(t - 100) < 1e-6 ? "" : "kurang"; } };
+    const kartuBobot = (g, judul) => h("div", { class: "kartu" }, h("h2", {}, judul), h("p", { class: "redup" }, "Kompetensi berbobot 0 tidak dihitung dan datanya boleh kosong."), acuan.kompetensi.map((k) => num(k.label, `${g}.${k.key}`, s[g][k.key])), jumlah[g]);
     const f = h("form", { oninput: (e) => hitung(e.currentTarget), onsubmit: aksi(async (e) => {
-      const m = Object.fromEntries(Object.entries(medan(e.target)).map(([k, v]) => [k, Number(v)])), out = { bobot: {}, skorPendidikan: {}, targetTahunan: {} };
+      const m = Object.fromEntries(Object.entries(medan(e.target)).map(([k, v]) => [k, Number(v)])), out = { bobot: {}, bobotDosen: {}, skorPendidikan: {}, targetTahunan: {} };
       for (const [k, v] of Object.entries(m)) { const i = k.indexOf("."); i > 0 ? (out[k.slice(0, i)][k.slice(i + 1)] = v) : (out[k] = v); }
       await api("PUT", "/api/pengaturan", out); await segarkan(); toast("Pengaturan tersimpan");
     }) }, h("div", { class: "kisi" },
-      h("div", { class: "kartu" }, h("h2", {}, "Bobot kompetensi (%)"), acuan.kompetensi.map((k) => num(k.label, `bobot.${k.key}`, s.bobot[k.key])), jumlah),
+      kartuBobot("bobot", "Bobot tendik (%)"), kartuBobot("bobotDosen", "Bobot dosen (%)"),
       h("div", { class: "kartu" }, h("h2", {}, "Target akhir tahun"), h("p", { class: "redup" }, "Isi 0 bila cukup mengikuti syarat sub unit. Target pegawai tidak pernah di bawah syarat sub unitnya."), acuan.kompetensi.map((k) => num(k.label, `targetTahunan.${k.key}`, s.targetTahunan[k.key]))),
       h("div", { class: "kartu" }, h("h2", {}, "Skor pendidikan formal"), acuan.pendidikan.map((k) => num(k, `skorPendidikan.${k}`, s.skorPendidikan[k]))),
       h("div", { class: "kartu" }, h("h2", {}, "Penilaian dan aturan lain"), num("Porsi nilai atasan (%)", "bobotAtasan", s.bobotAtasan, "Sisanya porsi sejawat"), num("Penilai sejawat per pegawai", "penilaiSejawat", s.penilaiSejawat, null, { step: 1, min: 1, max: 10 }), num("Minimal penilai agar nilai sejawat dihitung", "minSejawat", s.minSejawat, "Menjaga kerahasiaan penilai", { step: 1, min: 1, max: 10 }),

@@ -158,6 +158,28 @@ describe("API HRD", () => {
     expect(await nama(c)).toEqual(["dosen", ["P-c", "P-d"]]);
   });
 
+  it("dosen memakai bobotnya sendiri, dan bobot 0 tidak menuntut data", async () => {
+    const admin = await masuk("admin"), dosen = db.get<{ id: number }>("SELECT id FROM kategori WHERE nama = 'Dosen'")!.id;
+    const { id: per } = db.get<{ id: number }>("SELECT id FROM periode WHERE bulan = '2026-05'")!;
+    db.run("UPDATE pegawai SET kategori_id = ? WHERE id = ?", dosen, id.c!);
+    const nol = Object.fromEntries(KEYS.map((k) => [k, 0]));
+    const atur = (x: object) => admin("PUT", "/api/pengaturan", { ...DEFAULT_SETTINGS, ...x });
+    expect((await atur({ bobotDosen: { ...DEFAULT_SETTINGS.bobotDosen, it: 50 } })).status).toBe(400);
+    expect((await atur({ bobotDosen: { ...nol, formal: 100 } })).status).toBe(200);
+    const sebelum = (await admin("GET", `/api/rekap?periode=${per}`)).body.find((h: any) => h.nip === "c").total;
+    expect((await admin("POST", `/api/periode/${per}/buka-kembali`)).status).toBe(200);
+    db.run("DELETE FROM kehadiran WHERE pegawai_id IN (?, ?)", id.b!, id.c!);
+    const rekap = (await admin("GET", `/api/rekap?periode=${per}`)).body, cari = (n: string) => rekap.find((h: any) => h.nip === n);
+    expect(cari("c")).toMatchObject({ total: DEFAULT_SETTINGS.skorPendidikan.D3, lengkap: true });
+    expect(sebelum).not.toBe(cari("c").total); // periode tertutup tidak ikut berubah saat bobot diganti
+    expect(cari("b").lengkap).toBe(false); // tendik tetap memakai bobotnya sendiri
+    expect((await admin("POST", `/api/periode/${per}/tutup`)).status).toBe(200);
+    expect((await admin("GET", "/api/dasbor")).status).toBe(200);
+    expect((await admin("GET", `/api/pegawai/${id.c}`)).body.target.proyeksi).not.toBeNull();
+    expect((await atur({})).status).toBe(200);
+    db.run("UPDATE pegawai SET kategori_id = 1 WHERE id = ?", id.c!);
+  });
+
   it("alamat: hanya pemilik, admin, dan pimpinan yang melihat; hanya pemilik dan admin yang mengubah", async () => {
     const [a, kep, dekan, admin] = await Promise.all(["a", "kepala", "dekan", "admin"].map((n) => masuk(n))) as [Klien, Klien, Klien, Klien];
     const rumah = { alamat: "Jl. Contoh 1", lat: -7.78, lng: 110.38 }, url = `/api/alamat/${id.a}`;
