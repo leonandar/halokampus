@@ -58,12 +58,21 @@ Pencadangan, pemulihan, penggantian kunci, dan pelindungan data pribadi: lihat [
 6. **Keterlambatan**: isi tabel atau tempel rekap mesin presensi.
 7. **Periode → Tutup dan terbitkan**: hasil dibekukan, pegawai melihat skor dan leaderboard.
 
+## Dosen dan tendik
+
+- Dosen memakai kategori **Dosen**, dengan program studi sebagai sub unit dan koordinator prodi sebagai kepala sub unit.
+- Tiap kategori termasuk kelompok *tendik* atau *dosen*. Leaderboard dipisah per kelompok karena jenjang pendidikan awalnya jauh berbeda.
+  Pegawai hanya melihat kelompoknya; admin dan pimpinan dapat memilih.
+- Bobot, target, dan aturan keterlambatan masih sama untuk kedua kelompok. Tujuh kompetensi ini tidak mengukur pengajaran, penelitian, dan
+  pengabdian, jadi tidak menggantikan BKD atau SKP.
+
 ## Impor data pegawai
 
 Menu **Pegawai → Impor data** (admin) menerima tabel tempelan atau CSV dengan judul kolom di baris pertama.
 
 - Wajib: `NIP`, `Nama`, dan `Pendidikan` untuk pegawai baru. Pilihan: `Jurusan`, `Kategori`, `Sub unit`. Kolom lain diabaikan dan tidak disimpan.
 - Jenjang seperti `S-1`, `D-4`, dan `SLTA` disesuaikan otomatis. Kategori dan sub unit harus sudah ada di sistem.
+- Centang **Buat sub unit yang belum ada** untuk membuatnya dari tabel; syarat minimal awalnya 60 untuk semua kompetensi.
 - **Periksa** menunjukkan hasilnya tanpa menyimpan. Bila ada satu baris bermasalah, tidak ada yang disimpan.
 - NIP yang sudah ada diperbarui, jadi kategori dan sub unit dapat dilengkapi dengan mengimpor ulang. Sel kosong tidak menghapus isi lama, dan
   hak akses tidak pernah diubah lewat impor.

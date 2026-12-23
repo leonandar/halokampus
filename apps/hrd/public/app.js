@@ -261,7 +261,7 @@ const halaman = {
       h("div", { class: "p-kanan" }, h("section", { class: "kartu" }, h("h2", {}, "Syarat kompetensi"), ruas([{ label: "Memenuhi semua", nilai: f.sebaran.memenuhi, kelas: "r-aksen" }, { label: "Kurang 1–2 kompetensi", nilai: f.sebaran.sedikit, kelas: "r-tua" }, { label: "Kurang 3 atau lebih", nilai: f.sebaran.banyak, kelas: "r-abu" }])),
         daftarGelap(`Target ${f.fokus.tahun}`, `${f.fokus.tercapai}/${f.fokus.pegawai}`, f.fokus.butir.map((b) => h("li", {}, h("div", {}, h("b", {}, labelK(b.key)), h("small", {}, `${b.jumlah} pegawai di bawah target, rata-rata kurang ${angka(b.rataSelisih)} poin`), h("p", {}, b.saran)))),
           h("p", { class: "gelap-kaki" }, `${f.fokus.tercapai} dari ${f.fokus.pegawai} pegawai mencapai semua target.${sisa(f.fokus)}`))),
-      akordeon([["Peringkat teratas", h("ol", { class: "orang" }, f.teratas.map((o) => orang(o, h("b", { class: "n" }, angka(o.total, 2))))), h("a", { href: `#/leaderboard?periode=${f.periode.id}` }, "Buka leaderboard")],
+      akordeon([...[["tendik", f.teratas], ["dosen", f.teratasDosen]].filter((x) => x[1].length).map(([k, x]) => [f.teratasDosen.length ? `Peringkat teratas ${k}` : "Peringkat teratas", h("ol", { class: "orang" }, x.map((o) => orang(o, h("b", { class: "n" }, angka(o.total, 2))))), h("a", { href: `#/leaderboard?periode=${f.periode.id}&kelompok=${k}` }, "Buka leaderboard")]),
         ["Perlu pengembangan", f.perhatian.length ? h("ul", { class: "orang" }, f.perhatian.map((o) => orang(o, h("span", { class: "redup kanan", title: o.kurang.map(labelK).join(", ") }, `${o.kurang.length} kurang`)))) : h("p", { class: "redup" }, "Semua pegawai memenuhi syarat sub unitnya."), h("a", { href: `#/rekap?periode=${f.periode.id}` }, "Buka rekap kompetensi")]]),
       h("div", { class: "p-tengah" }, h("section", { class: "kartu" }, h("h2", {}, "Pegawai yang memenuhi syarat per kompetensi"), [...f.kompetensi].sort((a, b) => a.memenuhi - b.memenuhi).map((k) => h("div", { class: "syarat" }, h("span", {}, labelK(k.key).replace(" (keterlambatan)", "")), batang((k.memenuhi / f.lengkap) * 100), h("span", { class: "n" }, `${k.memenuhi}/${f.lengkap}`)))),
         h("section", { class: "kartu" }, h("h2", {}, "Perbandingan sub unit"), tabel(["Sub unit", "#Rata-rata", "#Memenuhi syarat"], f.unit.map((u) => h("tr", {}, h("td", {}, u.nama), n(angka(u.rata)), n(`${u.memenuhi} dari ${u.jumlah}`))))))));
@@ -304,15 +304,16 @@ const halaman = {
     const daftar = acuan.periode.filter((p) => lihatSemua() || p.status === "tutup");
     if (!daftar.length) return [h("h1", {}, "Leaderboard bulanan"), kosongPeriode()];
     const q = parameter(), p = periodeAwal(daftar);
-    const d = await api("GET", `/api/leaderboard?periode=${p.id}&subUnit=${q.get("subUnit") ?? ""}&kategori=${q.get("kategori") ?? ""}`);
+    const d = await api("GET", `/api/leaderboard?periode=${p.id}&subUnit=${q.get("subUnit") ?? ""}&kategori=${q.get("kategori") ?? ""}&kelompok=${q.get("kelompok") ?? ""}`), adaDosen = acuan.kategori.some((k) => k.kelompok === "dosen");
     const gerak = (r) => { if (!d.bulanPembanding) return "–"; if (r.rankLalu === null) return "Baru"; const x = r.rankLalu - r.rank; return x === 0 ? "Tetap" : [ikon(x > 0 ? "naik" : "turun"), h("span", { class: "sr" }, x > 0 ? "naik " : "turun "), Math.abs(x)]; };
     const semua = [["", "Semua"]], gerakTeks = (x) => { const g = x.rankLalu === null ? 0 : x.rankLalu - x.rank; return !d.bulanPembanding ? "" : x.rankLalu === null ? ", baru" : g === 0 ? ", tetap" : `, ${g > 0 ? "naik" : "turun"} ${Math.abs(g)}`; }, juara = d.baris.length >= 3 ? d.baris.slice(0, 3) : [], sisanya = d.baris.slice(juara.length);
     return [h("h1", {}, "Leaderboard bulanan"), h("div", { class: "baris" }, pemilihPeriode(daftar, p),
+      lihatSemua() && adaDosen && pilih("Kelompok", "kl", [["tendik", "Tendik"], ["dosen", "Dosen"]], d.kelompok, { onchange: (e) => { const x = parameter(); x.delete("kategori"); x.delete("subUnit"); x.set("kelompok", e.target.value); location.hash = `#/leaderboard?${x}`; } }),
       lihatSemua() && pilih("Sub unit", "su", [...semua, ...acuan.subUnit.map((u) => [String(u.id), u.nama])], q.get("subUnit"), { onchange: (e) => ubahParameter("subUnit", e.target.value) }),
-      lihatSemua() && pilih("Kategori staf", "ka", [...semua, ...acuan.kategori.map((k) => [String(k.id), k.nama])], q.get("kategori"), { onchange: (e) => ubahParameter("kategori", e.target.value) })),
+      lihatSemua() && pilih("Kategori staf", "ka", [...semua, ...acuan.kategori.filter((k) => k.kelompok === d.kelompok).map((k) => [String(k.id), k.nama])], q.get("kategori"), { onchange: (e) => ubahParameter("kategori", e.target.value) })),
       !lihatSemua() && d.saya && h("section", { class: "gelap posisi" }, h("h2", {}, "Posisi Anda"), h("b", { class: "n" }, `Peringkat ${d.saya.rank} dari ${d.jumlah}`), h("span", { class: "n" }, `Skor ${angka(d.saya.total, 2)}`)),
       juara.length > 0 && h("div", { class: "podium" }, juara.map((x) => { const k = kartuFoto(x.pegawaiId, x.nama, `Peringkat ${x.rank}${gerakTeks(x)}. ${x.subUnit ?? "Tanpa sub unit"}`, angka(x.total, 2)); return lihatSemua() ? h("a", { class: "tautan-foto", href: `#/profil/${x.pegawaiId}` }, k) : k; })),
-      h("div", { class: "kartu papan-skor" }, h("p", {}, statusPeriode(p), " ", h("span", { class: "redup" }, d.belumLengkap ? `${d.belumLengkap} pegawai belum masuk peringkat karena datanya belum lengkap. ` : "", d.bulanPembanding ? `Naik/turun dibandingkan ${namaBulan(d.bulanPembanding)}.` : "")),
+      h("div", { class: "kartu papan-skor" }, h("p", {}, statusPeriode(p), " ", h("span", { class: "redup" }, d.belumLengkap ? `${d.belumLengkap} pegawai belum masuk peringkat karena datanya belum lengkap. ` : "", d.bulanPembanding ? `Naik/turun dibandingkan ${namaBulan(d.bulanPembanding)}. ` : "", adaDosen && `Peringkat khusus ${d.kelompok}.`)),
         (sisanya.length > 0 || !juara.length) && tabel(["#No.", "Nama", "~Kategori", "~Sub unit", "#Skor", "#Naik/turun"],
           sisanya.map((r) => h("tr", { class: r.pegawaiId === saya.id && "saya" }, n(h("span", { class: `peringkat ${r.rank <= 3 ? "atas3" : ""}` }, r.rank)), h("td", {}, h("div", { class: "nama-foto" }, foto(r.pegawaiId, r.nama), h("div", {}, lihatSemua() ? h("a", { href: `#/profil/${r.pegawaiId}` }, r.nama) : r.nama, h("div", { class: "redup hp" }, r.subUnit ?? "–")))), h("td", { class: "lebar" }, r.kategori), h("td", { class: "lebar" }, r.subUnit ?? "–"), n(angka(r.total, 2)), n(gerak(r)))), "Belum ada pegawai dengan skor lengkap."))];
   },
@@ -487,8 +488,8 @@ const halaman = {
     const [log, jaga] = await Promise.all([api("GET", "/api/audit"), api("GET", "/api/privasi/retensi")]), r = jaga.rencana;
     const lama = [["Jawaban penilaian", r.penilaian], ["Data keterlambatan mentah", r.kehadiran], ["Alamat pegawai nonaktif", r.alamat], ["Foto pegawai nonaktif", r.foto], ["Catatan aktivitas", r.audit]], total = lama.reduce((a, x) => a + x[1], 0);
     return [h("h1", {}, "Pengaturan"), h("p", { class: "redup" }, "Perubahan berlaku untuk periode yang masih buka. Periode yang sudah ditutup tidak berubah."), f, h("br"),
-      h("div", { class: "kartu" }, h("h2", {}, "Kategori staf"), h("form", { class: "baris", onsubmit: aksi(async (e) => { await api("POST", "/api/kategori", medan(e.target)); await segarkan(); tampil(); }) }, isian("Kategori baru", "nama", { required: true, maxlength: 80 }), h("button", {}, "Tambah")),
-        tabel(["Nama", ""], acuan.kategori.map((k) => h("tr", {}, h("td", {}, k.nama), h("td", {}, h("button", { class: "bahaya", onclick: aksi(async () => { if (!(await yakin("Hapus kategori?", `Kategori ${k.nama} dihapus. Kategori yang masih dipakai pegawai tidak dapat dihapus.`, "Hapus kategori", true))) return; await api("DELETE", `/api/kategori/${k.id}`); await segarkan(); tampil(); }) }, "Hapus")))))),
+      h("div", { class: "kartu" }, h("h2", {}, "Kategori staf"), h("form", { class: "baris", onsubmit: aksi(async (e) => { await api("POST", "/api/kategori", medan(e.target)); await segarkan(); tampil(); }) }, isian("Kategori baru", "nama", { required: true, maxlength: 80 }), pilih("Kelompok peringkat", "kelompok", [["tendik", "Tendik"], ["dosen", "Dosen"]], "tendik"), h("button", {}, "Tambah")),
+        tabel(["Nama", "Kelompok peringkat", ""], acuan.kategori.map((k) => h("tr", {}, h("td", {}, k.nama), h("td", {}, k.kelompok === "dosen" ? "Dosen" : "Tendik"), h("td", {}, h("button", { class: "bahaya", onclick: aksi(async () => { if (!(await yakin("Hapus kategori?", `Kategori ${k.nama} dihapus. Kategori yang masih dipakai pegawai tidak dapat dihapus.`, "Hapus kategori", true))) return; await api("DELETE", `/api/kategori/${k.id}`); await segarkan(); tampil(); }) }, "Hapus")))))),
       h("section", { class: "kartu" }, h("h2", {}, "Keamanan data"), h("p", {}, jaga.audit.utuh ? lencana("Catatan aktivitas utuh", "ok") : lencana(`Catatan aktivitas #${jaga.audit.rusak} pernah diubah`, "bad"), " ", h("span", { class: "redup" }, `${jaga.audit.jumlah} catatan diperiksa.`)),
         h("p", {}, total ? "Data berikut sudah melewati masa simpan:" : "Tidak ada data yang melewati masa simpan."), total > 0 && h("dl", { class: "data" }, lama.filter((x) => x[1]).map(([l, v]) => h("div", {}, h("dt", {}, l), h("dd", {}, v)))),
         total > 0 && h("button", { class: "bahaya", onclick: aksi(async () => { if (!(await yakin("Hapus data kedaluwarsa?", `${total} data dihapus permanen. Skor akhir tetap ada, tetapi periode sebelum ${namaBulan(r.sebelumBulan)} tidak dapat dibuka kembali.`, "Hapus permanen", true))) return; await api("POST", "/api/privasi/bersihkan"); toast("Data kedaluwarsa dihapus"); tampil(); }) }, "Hapus data kedaluwarsa")),
@@ -503,7 +504,7 @@ const halaman = {
       ["Foto", "Foto yang Anda unggah", "Mengenali rekan yang dinilai", "Semua pegawai yang masuk"],
       ["Alamat rumah", "Alamat dan titik di peta, bila diisi", "Peta alamat pegawai fakultas", "Anda, admin, dan pimpinan"],
       ["Penilaian", "Nilai dan catatan dari atasan dan rekan", "Skor bulanan dan saran pengembangan", "Hasil akhir: Anda, admin, pimpinan, kepala sub unit. Nama penilai tidak ditampilkan"],
-      ["Peringkat bulanan", "Nama, foto, dan skor sepuluh besar", "Leaderboard", "Semua pegawai yang masuk"],
+      ["Peringkat bulanan", "Nama, foto, dan skor sepuluh besar", "Leaderboard, dosen dan tendik terpisah", "Pegawai dalam kelompok yang sama, admin, dan pimpinan"],
       ["Keterlambatan", "Jumlah dan menit per bulan", "Skor ketepatan waktu", "Admin; hasilnya masuk ke skor"],
       ["Catatan aktivitas", "Waktu masuk dan siapa membuka data Anda", "Menelusuri penyalahgunaan", "Anda dan admin"],
     ];
@@ -534,8 +535,9 @@ function unduhAkun(akun) {
 }
 function formImpor() {
   const hasil = h("div", { role: "status" }), teks = h("textarea", { name: "teks", rows: 7, required: true, placeholder: "NIP\tNama\tPendidikan\tKategori\tSub unit", oninput: () => { hasil.replaceChildren(); simpan.disabled = true; } });
+  const lBuat = cek("Buat sub unit yang belum ada", "buat", false), buat = lBuat.querySelector("input"); buat.addEventListener("change", () => { hasil.replaceChildren(); simpan.disabled = true; });
   const simpan = h("button", { type: "button", class: "utama", disabled: true, onclick: aksi(async () => {
-    const r = await api("POST", "/api/pegawai/impor", { teks: teks.value, uji: false });
+    const r = await api("POST", "/api/pegawai/impor", { teks: teks.value, uji: false, buatSubUnit: buat.checked });
     d.close(); await segarkan(); tampil();
     if (!r.akun.length) return toast(`${r.diperbarui} pegawai diperbarui`);
     let diunduh = false;
@@ -544,14 +546,14 @@ function formImpor() {
     a.addEventListener("cancel", (e) => { if (!diunduh) e.preventDefault(); });
   }) }, "Simpan");
   const d = dialog("Impor data pegawai", h("form", { class: "impor", onsubmit: aksi(async () => {
-    const r = await api("POST", "/api/pegawai/impor", { teks: teks.value, uji: true });
+    const r = await api("POST", "/api/pegawai/impor", { teks: teks.value, uji: true, buatSubUnit: buat.checked });
     simpan.disabled = r.galat.length > 0 || r.baru + r.diperbarui === 0;
     hasil.replaceChildren(h("dl", { class: "data rapat" }, [["Pegawai baru", r.baru], ["Diperbarui", r.diperbarui], ["Tidak berubah", r.tetap], ["Bermasalah", r.galat.length]].map(([l, v]) => h("div", {}, h("dt", {}, l), h("dd", {}, v)))),
-      ...[r.tanpaKategori > 0 && h("p", { class: "redup" }, `${r.tanpaKategori} pegawai baru tanpa kategori akan masuk ke "Lainnya".`), r.tanpaSubUnit > 0 && h("p", { class: "redup" }, `${r.tanpaSubUnit} pegawai baru belum punya sub unit, jadi belum ada syarat minimal dan atasan penilainya pimpinan.`),
+      ...[r.subUnitBaru.length > 0 && h("p", {}, `Sub unit baru: ${r.subUnitBaru.join(", ")}. Syarat minimalnya 60 untuk semua kompetensi; sesuaikan di menu Sub unit.`), r.tanpaKategori > 0 && h("p", { class: "redup" }, `${r.tanpaKategori} pegawai baru tanpa kategori akan masuk ke "Lainnya".`), r.tanpaSubUnit > 0 && h("p", { class: "redup" }, `${r.tanpaSubUnit} pegawai baru belum punya sub unit, jadi belum ada syarat minimal dan atasan penilainya pimpinan.`),
         r.galat.length > 0 && h("div", { class: "pesan bad" }, h("b", {}, "Perbaiki dulu baris ini:"), h("ul", {}, r.galat.slice(0, 20).map((g) => h("li", {}, `Baris ${g.baris}: ${g.pesan}`))), r.galat.length > 20 && `dan ${r.galat.length - 20} baris lain`)].filter(Boolean));
   }) }, h("p", {}, "Salin tabel dari Excel atau Google Sheets beserta judul kolomnya, lalu tempel di sini."), h("p", { class: "redup" }, "Dibaca: NIP, Nama, Pendidikan, Jurusan, Kategori, Sub unit. Kolom lain tidak disimpan. NIP yang sudah terdaftar akan diperbarui; sel kosong tidak menghapus isi lama."),
     h("label", {}, "Tabel pegawai", teks), h("label", {}, "Atau pilih berkas CSV", h("input", { type: "file", accept: ".csv,.tsv,.txt", onchange: async (e) => { const f = e.target.files[0]; if (f) { teks.value = await f.text(); teks.dispatchEvent(new Event("input")); } } })),
-    hasil, h("div", { class: "baris" }, h("button", {}, "Periksa"), simpan, tutupTombol())));
+    lBuat, hasil, h("div", { class: "baris" }, h("button", {}, "Periksa"), simpan, tutupTombol())));
 }
 function formPegawai(p) {
   const d = dialog(p ? "Ubah pegawai" : "Tambah pegawai", h("form", { onsubmit: aksi(async (e) => {

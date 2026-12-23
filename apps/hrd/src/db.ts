@@ -90,6 +90,12 @@ export const MIGRATIONS = [
   CREATE INDEX pegawai_sub_unit ON pegawai(sub_unit_id);
   CREATE INDEX penilaian_target ON penilaian(target_id, periode_id);
   `,
+  `
+  -- Dosen dan tendik diperingkat terpisah: jenjang pendidikan awalnya terlalu berbeda untuk dibandingkan.
+  ALTER TABLE kategori ADD COLUMN kelompok TEXT NOT NULL DEFAULT 'tendik' CHECK (kelompok IN ('tendik','dosen'));
+  INSERT INTO kategori (nama) SELECT 'Dosen' WHERE NOT EXISTS (SELECT 1 FROM kategori WHERE nama = 'Dosen');
+  UPDATE kategori SET kelompok = 'dosen' WHERE nama = 'Dosen';
+  `,
 ];
 
 export interface Alamat { alamat: string; lat: number | null; lng: number | null }

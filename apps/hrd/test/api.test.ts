@@ -140,6 +140,24 @@ describe("API HRD", () => {
     expect(n()).toBe(sebelum);
   });
 
+  it("peringkat dosen dan tendik terpisah, dan pegawai hanya melihat kelompoknya", async () => {
+    const dosen = db.get<{ id: number }>("SELECT id FROM kategori WHERE nama = 'Dosen'")!.id;
+    const { id: per } = db.get<{ id: number }>("SELECT id FROM periode WHERE bulan = '2026-05'")!;
+    db.run("UPDATE pegawai SET kategori_id = ? WHERE id IN (?, ?)", dosen, id.c!, id.d!);
+    expect((await (await masuk("admin"))("POST", `/api/periode/${per}/tutup`)).status).toBe(200);
+    const dekan = await masuk("dekan"), c = await masuk("c"), a = await masuk("a");
+    const nama = async (k: Klien, q = "") => { const { body } = await k("GET", `/api/leaderboard?periode=${per}${q}`); return [body.kelompok, body.baris.map((x: any) => x.nama).sort()]; };
+    expect(await nama(dekan)).toEqual(["tendik", ["P-a", "P-b", "P-kepala"]]);
+    expect(await nama(dekan, "&kelompok=dosen")).toEqual(["dosen", ["P-c", "P-d"]]);
+    expect(await nama(dekan, `&kategori=${dosen}`)).toEqual(["dosen", ["P-c", "P-d"]]);
+    expect(await nama(c)).toEqual(["dosen", ["P-c", "P-d"]]);
+    expect(await nama(a, "&kelompok=dosen")).toEqual(["tendik", ["P-a", "P-b", "P-kepala"]]);
+    expect((await dekan("GET", `/api/leaderboard?periode=${per}&kelompok=semua`)).status).toBe(400);
+    // kategori yang diubah setelah penutupan tidak memindahkan hasil yang sudah beku
+    db.run("UPDATE pegawai SET kategori_id = 1 WHERE id IN (?, ?)", id.c!, id.d!);
+    expect(await nama(c)).toEqual(["dosen", ["P-c", "P-d"]]);
+  });
+
   it("alamat: hanya pemilik, admin, dan pimpinan yang melihat; hanya pemilik dan admin yang mengubah", async () => {
     const [a, kep, dekan, admin] = await Promise.all(["a", "kepala", "dekan", "admin"].map((n) => masuk(n))) as [Klien, Klien, Klien, Klien];
     const rumah = { alamat: "Jl. Contoh 1", lat: -7.78, lng: 110.38 }, url = `/api/alamat/${id.a}`;

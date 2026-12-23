@@ -14,6 +14,7 @@ import { fokusFakultas, susunRencana } from "./target.js";
 
 const teks = (max = 150) => z.string().trim().min(1, "Wajib diisi").max(max);
 const Id = z.coerce.number().int().positive();
+const Kelompok = z.enum(["tendik", "dosen"]);
 const persen = z.number().min(0).max(100);
 const perKunci = <K extends string, V extends z.ZodTypeAny>(keys: readonly K[], v: V) => z.object(Object.fromEntries(keys.map((k) => [k, v])) as Record<K, V>).strict();
 const Tanggal = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((s) => { const d = new Date(`${s}T00:00:00Z`); return !Number.isNaN(+d) && d.toISOString().startsWith(s); }, "Tanggal tidak valid");
@@ -99,6 +100,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     if (subjek === s.id) return;
     if (!db.get("SELECT 1 FROM audit WHERE pelaku_id = ? AND aksi = ? AND subjek_id IS ? AND waktu > ?", s.id, aksi, subjek, Date.now() - 3600_000)) db.audit(s.id, aksi, "", subjek);
   };
+  const kelompokKategori = () => new Map(db.all<{ id: number; kelompok: "tendik" | "dosen" }>("SELECT id, kelompok FROM kategori").map((k) => [k.id, k.kelompok]));
   const unitDipimpin = (s: Saya) => db.all<{ id: number }>("SELECT id FROM sub_unit WHERE kepala_id = ?", s.id).map((u) => u.id);
   /** Atasan = kepala sub unit; untuk kepala itu sendiri, atau unit tanpa kepala aktif, atasan = pimpinan fakultas. */
   const bawahan = (s: Saya) => db.all<{ id: number; nama: string; kategori: string; sub_unit: string | null }>(
@@ -111,7 +113,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
   // ------------------------------------------------------------ data acuan
   app.get("/api/acuan", async (req) => ({
     kompetensi: KOMPETENSI, pendidikan: PENDIDIKAN, perilaku: PERILAKU,
-    kategori: db.all("SELECT id, nama FROM kategori ORDER BY nama = 'Lainnya', nama"),
+    kategori: db.all("SELECT id, nama, kelompok FROM kategori ORDER BY nama = 'Lainnya', nama"),
     subUnit: db.all<{ minimum: string }>(
       `SELECT u.id, u.nama, u.lokasi, u.kepala_id AS kepalaId, p.nama AS kepala, u.minimum,
               (SELECT COUNT(*) FROM pegawai x WHERE x.sub_unit_id = u.id AND x.aktif = 1) AS jumlah
@@ -122,8 +124,8 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     privasiPerlu: db.get<{ v: number }>("SELECT privasi_versi AS v FROM pegawai WHERE id = ?", req.saya.id)!.v < PRIVASI_VERSI,
   }));
   app.post("/api/kategori", ADMIN, async (req) => {
-    const { nama } = z.object({ nama: teks(80) }).parse(req.body);
-    const { id } = db.run("INSERT INTO kategori (nama) VALUES (?)", nama);
+    const { nama, kelompok } = z.object({ nama: teks(80), kelompok: Kelompok.default("tendik") }).parse(req.body);
+    const { id } = db.run("INSERT INTO kategori (nama, kelompok) VALUES (?, ?)", nama, kelompok);
     db.audit(req.saya.id, "kategori.tambah", nama);
     return { id };
   });
@@ -179,8 +181,8 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     return { id, sandiAwal: sandi };
   });
   app.post("/api/pegawai/impor", ADMIN, async (req) => {
-    const b = z.object({ teks: z.string().min(1, "Tempel tabelnya dulu").max(500_000), uji: z.boolean() }).strict().parse(req.body);
-    return imporPegawai(db, b.teks, b.uji, req.saya.id);
+    const b = z.object({ teks: z.string().min(1, "Tempel tabelnya dulu").max(500_000), uji: z.boolean(), buatSubUnit: z.boolean().default(false) }).strict().parse(req.body);
+    return imporPegawai(db, b.teks, b.uji, req.saya.id, b.buatSubUnit);
   });
   app.put<{ Params: { id: string } }>("/api/pegawai/:id", ADMIN, async (req) => {
     const id = Id.parse(req.params.id);
@@ -407,13 +409,20 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
       .filter((h) => p.status === "tutup" || h.pegawaiId !== req.saya.id)
       .map(({ rinci: _r, ...h }) => h).sort((a, b) => a.nama.localeCompare(b.nama, "id"));
   });
-  app.get<{ Querystring: { periode?: string; subUnit?: string; kategori?: string } }>("/api/leaderboard", async (req) => {
+  app.get<{ Querystring: { periode?: string; subUnit?: string; kategori?: string; kelompok?: string } }>("/api/leaderboard", async (req) => {
     const p = periode(req.query.periode);
     const penuh = melihatSemua(req.saya);
     if (!penuh && p.status === "buka") throw new HttpError(403, "Leaderboard terbit setelah periode ditutup");
     const su = penuh && req.query.subUnit ? Id.parse(req.query.subUnit) : null;
     const ka = penuh && req.query.kategori ? Id.parse(req.query.kategori) : null;
-    const saring = (h: Hasil) => (su === null || h.subUnitId === su) && (ka === null || h.kategoriId === ka);
+    // Pegawai selalu melihat kelompoknya sendiri; admin dan pimpinan memilih.
+    const milik = kelompokKategori();
+    const jenis = (h: Hasil) => milik.get(h.kategoriId) ?? "tendik";
+    const kelompok = !penuh ? milik.get(hasilPeriode(db, p).find((h) => h.pegawaiId === req.saya.id)?.kategoriId ?? db.get<{ k: number }>("SELECT kategori_id AS k FROM pegawai WHERE id = ?", req.saya.id)!.k) ?? "tendik"
+      : ka !== null ? milik.get(ka) ?? "tendik"
+      : req.query.kelompok ? Kelompok.parse(req.query.kelompok)
+      : hasilPeriode(db, p).some((h) => jenis(h) === "tendik") ? "tendik" : "dosen";
+    const saring = (h: Hasil) => jenis(h) === kelompok && (su === null || h.subUnitId === su) && (ka === null || h.kategoriId === ka);
     const susun = (per: Periode) => peringkat(hasilPeriode(db, per).filter(saring).filter((h) => h.lengkap).map((h) => ({ pegawaiId: h.pegawaiId, nama: h.nama, kategori: h.kategori, subUnit: h.subUnit, total: h.total! })));
     const sebelum = db.get<Periode>("SELECT * FROM periode WHERE bulan < ? AND status = 'tutup' ORDER BY bulan DESC LIMIT 1", p.bulan);
     const lalu = new Map(sebelum ? susun(sebelum).map((r) => [r.pegawaiId, r.rank]) : []);
@@ -421,7 +430,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     const seluruh = hasilPeriode(db, p).filter(saring).length;
     const top = db.settings().topLeaderboard;
     return {
-      periode: p, bulanPembanding: sebelum?.bulan ?? null, jumlah: semua.length, belumLengkap: penuh ? seluruh - semua.length : null,
+      periode: p, kelompok, bulanPembanding: sebelum?.bulan ?? null, jumlah: semua.length, belumLengkap: penuh ? seluruh - semua.length : null,
       // Pegawai melihat papan atas dan posisinya sendiri; peringkat bawah tidak diumumkan.
       baris: penuh ? semua : semua.filter((r) => r.rank <= top), saya: semua.find((r) => r.pegawaiId === req.saya.id) ?? null,
     };
@@ -442,6 +451,8 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
     const hitung = (sql: string) => db.get<{ n: number }>(sql, buka!.id)!.n;
     const dinilai = "SELECT id FROM pegawai WHERE aktif = 1 AND dinilai = 1";
     const pegawai = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM (${dinilai})`)!.n;
+    const milik = kelompokKategori();
+    const teratas = (kelompok: string) => peringkat(lengkap.filter((h) => (milik.get(h.kategoriId) ?? "tendik") === kelompok).map((h) => ({ pegawaiId: h.pegawaiId, nama: h.nama, subUnit: h.subUnit, total: h.total! }))).slice(0, 5);
     const jumlahKurang = lengkap.map((h) => kurang(h).length);
     return {
       tren, pegawai,
@@ -450,7 +461,7 @@ export async function buildApp(db: Db, opts: { cookieSecure?: boolean; logger?: 
         kompetensi: KEYS.map((key) => ({ key, memenuhi: lengkap.filter((h) => h.komponen.find((k) => k.key === key)!.memenuhi).length })),
         sebaran: { memenuhi: jumlahKurang.filter((x) => x === 0).length, sedikit: jumlahKurang.filter((x) => x === 1 || x === 2).length, banyak: jumlahKurang.filter((x) => x > 2).length },
         fokus: fokusFakultas(akhir.p.bulan, lengkap.map((h) => h.komponen), db.settings()),
-        unit, teratas: peringkat(lengkap.map((h) => ({ pegawaiId: h.pegawaiId, nama: h.nama, subUnit: h.subUnit, total: h.total! }))).slice(0, 5),
+        unit, teratas: teratas("tendik"), teratasDosen: teratas("dosen"),
         perhatian: lengkap.map((h) => ({ pegawaiId: h.pegawaiId, nama: h.nama, subUnit: h.subUnit, total: h.total!, kurang: kurang(h) })).filter((h) => h.kurang.length).sort((a, b) => b.kurang.length - a.kurang.length || a.total - b.total).slice(0, 5),
       } : null,
       berjalan: buka ? {

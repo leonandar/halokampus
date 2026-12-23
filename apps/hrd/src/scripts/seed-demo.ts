@@ -31,6 +31,7 @@ db.tx(() => {
     ["Keuangan", "Gedung A lantai 2", [75, 50, 65, 75, 70, 70, 80], [["Joko", "Keuangan", "D4/S1"], ["Kartika", "Keuangan", "D4/S1"], ["Lestari", "Keuangan", "D3"]]],
     ["Laboratorium", "Gedung B", [75, 50, 60, 80, 65, 70, 80], [["Mira", "Laboran", "D4/S1"], ["Nanda", "Laboran", "D3"], ["Oki", "Laboran", "D3"]]],
     ["Umum & Rumah Tangga", "Gedung C", [60, 20, 60, 65, 20, 70, 80], [["Panji", "Penjaga Gedung", "SMA/SMK"], ["Rudi", "Penjaga Gedung", "SMA/SMK"], ["Slamet", "Driver", "SMA/SMK"], ["Tono", "Driver", "SMP"]]],
+    ["Teknologi Pendidikan", "Gedung D", [95, 40, 75, 80, 75, 70, 80], [["Umar", "Dosen", "S3"], ["Vina", "Dosen", "S3"], ["Wulan", "Dosen", "S2"], ["Yusuf", "Dosen", "S2"]]],
   ];
   for (const [nama, lokasi, min, anggota] of susunan) {
     const su = unit(nama, lokasi, min);

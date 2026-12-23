@@ -40,6 +40,19 @@ describe("impor pegawai", () => {
     await expect(imporPegawai(db, "Nomor\tOrang\n1\tA", true, 1)).rejects.toThrow(/judul kolom/);
   });
 
+  it("membuat sub unit baru hanya bila diminta, sekali per nama", async () => {
+    const teks = "NIP\tNama\tPendidikan\tKategori\tSub unit\n1\tA\tS-3\tDosen\tKP\n2\tB\tS-2\tDosen\tkp\n3\tC\tS1\t\tLab";
+    expect((await imporPegawai(db, teks, true, 1)).galat).toHaveLength(2);
+    expect(await imporPegawai(db, teks, true, 1, true)).toMatchObject({ galat: [], subUnitBaru: ["KP"] });
+    expect(db.all("SELECT 1 FROM sub_unit")).toHaveLength(1);
+    await imporPegawai(db, teks, false, 1, true);
+    expect(["1", "2", "3"].map((n) => peg(n).unit)).toEqual(["KP", "KP", "Lab"]);
+    expect(JSON.parse(db.get<{ minimum: string }>("SELECT minimum FROM sub_unit WHERE nama = 'KP'")!.minimum)).toMatchObject({ formal: 60, ketepatan: 60 });
+    // pegawai lama dapat dipindah ke sub unit yang baru dibuat
+    expect(await imporPegawai(db, "NIP\tNama\tSub unit\n3\tC\tTP", false, 1, true)).toMatchObject({ diperbarui: 1 });
+    expect(peg("3").unit).toBe("TP");
+  });
+
   it("hanya untuk admin", async () => {
     const app = await buildApp(db), hash = await hashSandi("Uji#2026-dummy");
     for (const p of ["admin", "pimpinan"]) db.run("INSERT INTO pegawai (nip, nama, kategori_id, pendidikan, peran, password_hash, wajib_ganti) VALUES (?,?,1,'S2',?,?,0)", p, p, p, hash);

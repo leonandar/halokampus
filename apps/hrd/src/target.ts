@@ -9,12 +9,18 @@ const LATIHAN_TEKNIS: Record<string, string> = {
   "penjaga gedung": "pelatihan perawatan gedung, kelistrikan dasar, dan K3",
   keuangan: "pelatihan pengelolaan anggaran, perpajakan, dan pelaporan",
   driver: "pelatihan mengemudi aman dan perawatan kendaraan",
+  dosen: "pelatihan pedagogi, pengembangan bahan ajar, atau penulisan publikasi ilmiah",
   laboran: "pelatihan pengelolaan alat, bahan, dan keselamatan laboratorium",
 };
 const TINDAKAN = {
   komunikasi: "Ikuti pelatihan pelayanan prima atau komunikasi, lalu minta umpan balik atasan tiap bulan",
   it: "Ikuti pelatihan aplikasi perkantoran dan sistem yang dipakai unit, lalu terapkan pada satu tugas rutin",
   kerjasama: "Ambil peran dalam satu kegiatan lintas rekan tiap bulan dan sepakati pembagian tugas di awal",
+};
+const TINDAKAN_DOSEN = {
+  komunikasi: "Minta umpan balik mahasiswa dan rekan atas cara menyampaikan materi, lalu ikuti lokakarya komunikasi akademik",
+  it: "Ikuti pelatihan pembelajaran daring atau perangkat riset, lalu terapkan pada satu mata kuliah",
+  kerjasama: "Ambil peran dalam satu tim pengajaran, penelitian, atau pengabdian dan sepakati pembagian tugas di awal",
 };
 const f = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 1 });
 const bulat = (n: number) => Math.round(n * 10) / 10;
@@ -62,9 +68,9 @@ export function susunRencana(d: {
       saran += " Bila penyebabnya jadwal atau jarak, bicarakan penyesuaian giliran dengan atasan.";
     } else if (k.key === "formal") {
       const jenjang = PENDIDIKAN.find((p) => s.skorPendidikan[p] >= target);
-      saran = jenjang ? `Rencanakan studi lanjut ke ${jenjang} dari ${d.pendidikan}. Biasanya perlu lebih dari satu tahun, jadi targetkan pendaftaran tahun ini dan tanyakan jalur RPL.` : "";
+      saran = jenjang ? `Rencanakan studi lanjut ke ${jenjang} dari ${d.pendidikan}. Biasanya perlu lebih dari satu tahun, jadi targetkan pendaftaran tahun ini dan tanyakan ${jenjang === "S2" || jenjang === "S3" ? "izin atau tugas belajar" : "jalur RPL"}.` : "";
     } else {
-      const tindakan = k.key === "teknis" ? `Ikuti ${LATIHAN_TEKNIS[d.kategori.toLowerCase()] ?? "pelatihan sesuai tugas pokok"}, lalu praktikkan dengan pendampingan atasan` : TINDAKAN[k.key];
+      const tindakan = k.key === "teknis" ? `Ikuti ${LATIHAN_TEKNIS[d.kategori.toLowerCase()] ?? "pelatihan sesuai tugas pokok"}, lalu praktikkan dengan pendampingan atasan` : (d.kategori.toLowerCase() === "dosen" ? TINDAKAN_DOSEN : TINDAKAN)[k.key];
       saran = `${tindakan}. Sasarannya rata-rata penilaian naik dari ${f(k.skor / 20)} ke ${f(target / 20)} pada skala 5.`;
     }
     if (akhir >= target && k.skor >= target) continue;
